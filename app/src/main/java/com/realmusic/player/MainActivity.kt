@@ -87,7 +87,35 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  val audioFrame by AudioFrames.frames.collectAsState(); var visual by remember{mutableStateOf(prefs.getBoolean("live_spectrum_v2",true))}
  val samples=if(visual&&playing)audioFrame.waveform else ByteArray(0)
  LaunchedEffect(player,songs){while(true){if(player!=null){current=songs.find{it.id.toString()==player.currentMediaItem?.mediaId};playing=player.isPlaying;pos=player.currentPosition;duration=player.duration.coerceAtLeast(0);queue=(0 until player.mediaItemCount).mapNotNull{i->songs.find{it.id.toString()==player.getMediaItemAt(i).mediaId}};if(sleep>0&&System.currentTimeMillis()>=sleep){player.pause();sleep=0}};delay(250)}}
- fun play(s:Song,items:List<Song>){player?.apply{setMediaItems(items.map{it.item()},items.indexOf(s).coerceAtLeast(0),0);prepare();play()};page="player"}
+ fun resumePlayback(){
+  val p=player?:return
+  if(p.mediaItemCount==0)return
+  if(p.playbackState==Player.STATE_ENDED)p.seekToDefaultPosition()
+  if(p.playbackState==Player.STATE_IDLE)p.prepare()
+  p.play()
+ }
+ fun play(s:Song,items:List<Song>){
+  val p=player
+  if(p==null){
+   android.widget.Toast.makeText(ctx,tr("المشغل لسه بيجهز، حاول مرة تانية","Player is connecting, please try again"),android.widget.Toast.LENGTH_SHORT).show()
+   return
+  }
+  val tracks=if(items.any{it.id==s.id})items else listOf(s)
+  p.setMediaItems(tracks.map{it.item()},tracks.indexOfFirst{it.id==s.id}.coerceAtLeast(0),0)
+  p.prepare()
+  p.play()
+  page="player"
+ }
+ DisposableEffect(player,arabic){
+  val listener=object:Player.Listener{
+   override fun onPlayerError(error:PlaybackException){
+    android.util.Log.e("RealMusicPlayer","Playback failed",error)
+    android.widget.Toast.makeText(ctx,tr("تعذر تشغيل الملف، اضغط تشغيل للمحاولة مرة أخرى","Could not play this file. Tap play to retry")+" ("+error.errorCodeName+")",android.widget.Toast.LENGTH_LONG).show()
+   }
+  }
+  player?.addListener(listener)
+  onDispose{player?.removeListener(listener)}
+ }
  fun favorite(s:Song){val id=s.id.toString();fav=if(id in fav)fav-id else fav+id;prefs.edit().putStringSet("fav",fav).apply()}
  val accent=Raspberry;val bg=if(dark)Color(0xFF21191D) else Color(0xFFFAF7F4);val fg=if(dark)Color.White else Color(0xFF211B20)
  MaterialTheme(colorScheme=if(dark)darkColorScheme(primary=accent,background=bg,surface=Color(0xFF302329))else lightColorScheme(primary=accent,background=bg,surface=Color.White)){
@@ -97,7 +125,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   val miniSong=current ?: songs.firstOrNull()
   if(miniSong!=null) RaspberryMini(miniSong,playing,if(visual&&playing)audioFrame.bands else FloatArray(0),
    {player?.seekToPreviousMediaItem()},
-   {if(current==null){val returnPage=page;play(miniSong,songs);page=returnPage}else if(playing)player?.pause()else player?.play()},
+   {if(current==null){val returnPage=page;play(miniSong,songs);page=returnPage}else if(playing)player?.pause()else resumePlayback()},
    {player?.seekToNextMediaItem()},{page="player"},arabic)
   Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=7.dp),horizontalArrangement=Arrangement.SpaceEvenly){
    val destinations=listOf("home" to tr("المكتبة","Library"),"lists" to tr("قوائمي","My lists"),"favorites" to tr("المفضلة","Favorites"),"settings" to tr("المزيد","More"))
@@ -123,7 +151,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
 
  "songs","favorites","search","queue","group"->Column(modifier){if(page=="search")OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text(tr("ابحث عن أغنية أو فنان","Search songs or artists"))});Rows(when(page){"favorites"->songs.filter{it.id.toString() in fav};"search"->songs.filter{it.title.contains(query,true)||it.artist.contains(query,true)};"queue"->queue;"group"->songs.filter{when(groupType){"album"->it.album==group;"artist"->it.artist==group;"folder"->it.folder==group;else->it.id.toString() in lists[group].orEmpty()}};else->songs})}
  "album","artist","folder","lists"->Column(modifier){if(page=="lists")Button(onClick={name="";dialog="new"}){Text(tr("إنشاء قائمة","New playlist"))};val groups=when(page){"album"->songs.map{it.album};"artist"->songs.map{it.artist};"folder"->songs.map{it.folder};else->lists.keys.toList()}.distinct().sorted();LazyColumn{items(groups){g->ListItem(headlineContent={Text(g)},leadingContent={Text("♫",color=accent)},modifier=Modifier.clickable{group=g;groupType=page;page="group"})}}}
- "player"->FloatingPlayer(current,playing,pos,duration,samples,wave,style,dark,arabic,current?.id?.toString()?.let{it in fav}==true,player?.shuffleModeEnabled==true,player?.repeatMode?:0,Modifier.padding(pad),{page="home"},{page="settings"},{page="queue"},{current?.let{favorite(it)}},{if(playing)player?.pause()else if(current!=null)player?.play()else page="songs"},{player?.seekToPreviousMediaItem()},{player?.seekToNextMediaItem()},{player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled}},{player?.let{it.repeatMode=(it.repeatMode+1)%3}},{player?.seekTo((it*duration).toLong())},{dialog="timer"},{dialog="waves"})
+ "player"->FloatingPlayer(current,playing,pos,duration,samples,wave,style,dark,arabic,current?.id?.toString()?.let{it in fav}==true,player?.shuffleModeEnabled==true,player?.repeatMode?:0,Modifier.padding(pad),{page="home"},{page="settings"},{page="queue"},{current?.let{favorite(it)}},{if(playing)player?.pause()else if(current!=null)resumePlayback()else if(songs.isNotEmpty())play(songs.first(),songs)else page="songs"},{player?.seekToPreviousMediaItem()},{player?.seekToNextMediaItem()},{player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled}},{player?.let{it.repeatMode=(it.repeatMode+1)%3}},{player?.seekTo((it*duration).toLong())},{dialog="timer"},{dialog="waves"})
  "settings"->SettingsPage(Modifier.padding(pad),arabic,dark,style,wave,visual,sleep,if(visual&&playing)audioFrame.bands else FloatArray(0),
   {dark=it;prefs.edit().putBoolean("dark",it).apply()},{arabic=it;prefs.edit().putBoolean("ar",it).apply()},
   {style=it;prefs.edit().putInt("style",it).apply()},{wave=it;prefs.edit().putInt("wave",it).apply()},

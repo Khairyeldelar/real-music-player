@@ -1,19 +1,24 @@
 package com.realmusic.player
+
 import android.content.Context
-import androidx.media3.common.C
-import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.audio.BaseAudioProcessor
-import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.DefaultRenderersFactory
+import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaCodecList
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import android.os.Build
+import android.util.Log
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentSkipListMap
 import kotlin.math.*
 
 internal data class AudioFrame(val waveform:ByteArray=ByteArray(0),val bands:FloatArray=FloatArray(20))
@@ -24,10 +29,8 @@ internal object AudioFrames {
  fun clear(){mutable.value=AudioFrame()}
 }
 
-// Pass PCM unchanged to the audio output and analyse only this app's decoded track.
-// The window contains actual sample data, not a synthetic animation or microphone input.
-@UnstableApi
-private class SpectrumProcessor:BaseAudioProcessor(){
+// Offline spectrum calculation, isolated from the actual playback engine.
+private class SpectrumAnalyser {
  private val n=2048
  private val mono=DoubleArray(n)
  private val real=DoubleArray(n)
@@ -35,28 +38,15 @@ private class SpectrumProcessor:BaseAudioProcessor(){
  private val window=DoubleArray(n){.5-.5*cos(2*PI*it/(n-1))}
  private var cursor=0
  private val levels=FloatArray(20)
- override fun onConfigure(inputAudioFormat:AudioProcessor.AudioFormat):AudioProcessor.AudioFormat =
-  if(inputAudioFormat.encoding==C.ENCODING_PCM_16BIT)inputAudioFormat else AudioProcessor.AudioFormat.NOT_SET
- override fun queueInput(inputBuffer:ByteBuffer){
-  val byteCount=inputBuffer.remaining()
-  val read=inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
-  val channels=inputAudioFormat.channelCount.coerceAtLeast(1)
-  while(read.remaining()>=channels*2){
-   var value=0.0
-   repeat(channels){value+=read.short.toDouble()/32768.0}
-   mono[cursor++]=value/channels
-   if(cursor==n){
-    analyse(inputAudioFormat.sampleRate)
-    // 50% overlap: new spectrum about every 21 ms at 48 kHz.
-    mono.copyInto(mono,0,n/2,n)
-    cursor=n/2
-   }
-  }
-  val output=replaceOutputBuffer(byteCount)
-  output.put(inputBuffer)
-  output.flip()
+ fun sample(value:Double,rate:Int):AudioFrame?{
+  mono[cursor++]=value.coerceIn(-1.0,1.0)
+  if(cursor<n)return null
+  val frame=analyse(rate)
+  mono.copyInto(mono,0,n/2,n)
+  cursor=n/2
+  return frame
  }
- private fun analyse(rate:Int){
+ private fun analyse(rate:Int):AudioFrame{
   for(i in 0 until n){real[i]=mono[i]*window[i];imag[i]=0.0}
   var j=0
   for(i in 1 until n){
@@ -96,24 +86,168 @@ private class SpectrumProcessor:BaseAudioProcessor(){
    levels[band]=if(target>levels[band])levels[band]*.25f+target*.75f else levels[band]*.68f+target*.32f
   }
   val waveform=ByteArray(256){i->(128+mono[i*n/256]*127).roundToInt().coerceIn(0,255).toByte()}
-  AudioFrames.publish(AudioFrame(waveform,levels.copyOf()))
+  return AudioFrame(waveform,levels.copyOf())
  }
- override fun onFlush(){cursor=0;levels.fill(0f);AudioFrames.clear()}
- override fun onReset(){cursor=0;levels.fill(0f);AudioFrames.clear()}
 }
 
-@UnstableApi
-class PlaybackService: MediaSessionService() {
- private var session: MediaSession? = null
- override fun onCreate() {
-  super.onCreate()
-  val renderer=object:DefaultRenderersFactory(this){
-   override fun buildAudioSink(context:Context,enableFloatOutput:Boolean,enableAudioTrackPlaybackParams:Boolean):AudioSink =
-    DefaultAudioSink.Builder(context).setEnableFloatOutput(false)
-     .setAudioProcessors(arrayOf<AudioProcessor>(SpectrumProcessor())).build()
+private class TrackAnalysis(val uri:Uri,val startMs:Long) {
+ val frames=ConcurrentSkipListMap<Long,AudioFrame>()
+ @Volatile var playbackMs=startMs
+}
+
+private fun MediaFormat.integerOr(key:String,default:Int)=if(containsKey(key))getInteger(key)else default
+
+// Decode only a small moving window ahead of playback. This decoder has no
+// connection to the player's AudioTrack or audio sink, and cannot block playback.
+private suspend fun analyseTrack(context:Context,analysis:TrackAnalysis){
+ val extractor=MediaExtractor()
+ var codec:MediaCodec?=null
+ try{
+  extractor.setDataSource(context,analysis.uri,null)
+  val audioTrack=(0 until extractor.trackCount).firstOrNull{
+   extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/")==true
+  }?:return
+  extractor.selectTrack(audioTrack)
+  val format=extractor.getTrackFormat(audioTrack)
+  val mime=format.getString(MediaFormat.KEY_MIME)?:return
+  var rate=format.integerOr(MediaFormat.KEY_SAMPLE_RATE,44100).coerceAtLeast(1)
+  var channels=format.integerOr(MediaFormat.KEY_CHANNEL_COUNT,2).coerceAtLeast(1)
+  var encoding=AudioFormat.ENCODING_PCM_16BIT
+  extractor.seekTo(analysis.startMs*1000,MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+  // Do not compete with playback for a hardware decoder. If a separate
+  // software decoder is unavailable, skip the visualizer for this file.
+  val infoForAnalysis=MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.firstOrNull{
+   !it.isEncoder&&it.supportedTypes.any{type->type.equals(mime,true)}&&
+    (if(Build.VERSION.SDK_INT>=29)it.isSoftwareOnly else it.name.startsWith("OMX.google.",true)||it.name.startsWith("c2.android.",true))
+  }?:return
+  val decoder=MediaCodec.createByCodecName(infoForAnalysis.name)
+  codec=decoder
+  decoder.configure(format,null,null,0)
+  decoder.start()
+  val info=MediaCodec.BufferInfo()
+  val analyser=SpectrumAnalyser()
+  var inputEnded=false
+  var outputEnded=false
+  var decodedMs=analysis.startMs
+  while(currentCoroutineContext().isActive&&!outputEnded){
+   if(decodedMs>analysis.playbackMs+1800){
+    delay(25)
+    continue
+   }
+   if(!inputEnded){
+    val index=decoder.dequeueInputBuffer(10000)
+    if(index>=0){
+     val buffer=decoder.getInputBuffer(index)?:throw IllegalStateException("Decoder input unavailable")
+     buffer.clear()
+     val length=extractor.readSampleData(buffer,0)
+     if(length<0){
+      decoder.queueInputBuffer(index,0,0,0,MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+      inputEnded=true
+     }else{
+      decoder.queueInputBuffer(index,0,length,extractor.sampleTime.coerceAtLeast(0),0)
+      extractor.advance()
+     }
+    }
+   }
+   val index=decoder.dequeueOutputBuffer(info,10000)
+   when{
+    index==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED->{
+     val output=decoder.outputFormat
+     rate=output.integerOr(MediaFormat.KEY_SAMPLE_RATE,rate).coerceAtLeast(1)
+     channels=output.integerOr(MediaFormat.KEY_CHANNEL_COUNT,channels).coerceAtLeast(1)
+     encoding=output.integerOr(MediaFormat.KEY_PCM_ENCODING,AudioFormat.ENCODING_PCM_16BIT)
+    }
+    index>=0->{
+     try{
+      val pcm=decoder.getOutputBuffer(index)
+      if(pcm!=null&&info.size>0){
+       val read=pcm.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+       read.limit(info.offset+info.size);read.position(info.offset)
+       val floatPcm=encoding==AudioFormat.ENCODING_PCM_FLOAT
+       val bytesPerSample=if(floatPcm)4 else 2
+       var sampleIndex=0L
+       while(read.remaining()>=channels*bytesPerSample){
+        var value=0.0
+        repeat(channels){value+=if(floatPcm)read.float.toDouble() else read.short.toDouble()/32768.0}
+        val stamp=(info.presentationTimeUs.coerceAtLeast(0)+sampleIndex*1000000/rate)/1000
+        val frame=analyser.sample(value/channels,rate)
+        if(frame!=null&&stamp>=analysis.startMs-250)analysis.frames[stamp]=frame
+        decodedMs=stamp
+        sampleIndex++
+       }
+      }
+      outputEnded=(info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0
+     }finally{decoder.releaseOutputBuffer(index,false)}
+    }
+   }
+   // Bound memory even on unusually long files or large decoder outputs.
+   analysis.frames.headMap(analysis.playbackMs-1000,false).clear()
+   while(analysis.frames.size>180)analysis.frames.pollFirstEntry()
   }
-  session=MediaSession.Builder(this,ExoPlayer.Builder(this,renderer).build()).build()
+ }catch(cancelled:CancellationException){throw cancelled}
+ catch(error:Exception){Log.w("RealMusicPlayer","Spectrum analysis unavailable; playback continues",error)}
+ finally{
+  codec?.let{runCatching{it.stop()};runCatching{it.release()}}
+  runCatching{extractor.release()}
  }
- override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
- override fun onDestroy() { session?.let { it.player.release(); it.release() }; session=null; AudioFrames.clear(); super.onDestroy() }
+}
+
+@androidx.media3.common.util.UnstableApi
+class PlaybackService:MediaSessionService(){
+ private var session:MediaSession?=null
+ private var engine:ExoPlayer?=null
+ private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+ private var analysis:TrackAnalysis?=null
+ private var analysisJob:Job?=null
+ private fun restartAnalysis(){
+  analysisJob?.cancel()
+  analysis=null
+  AudioFrames.clear()
+  val player=engine?:return
+  if(!player.isPlaying)return
+  val uri=player.currentMediaItem?.localConfiguration?.uri?:return
+  val next=TrackAnalysis(uri,player.currentPosition.coerceAtLeast(0))
+  analysis=next
+  analysisJob=scope.launch(Dispatchers.IO){analyseTrack(applicationContext,next)}
+ }
+ private val listener=object:Player.Listener{
+  override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){restartAnalysis()}
+  override fun onPositionDiscontinuity(oldPosition:Player.PositionInfo,newPosition:Player.PositionInfo,reason:Int){
+   if(reason==Player.DISCONTINUITY_REASON_SEEK||reason==Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT)restartAnalysis()
+  }
+  override fun onIsPlayingChanged(isPlaying:Boolean){
+   if(isPlaying){if(analysis==null)restartAnalysis()}
+   else{analysisJob?.cancel();analysis=null;AudioFrames.clear()}
+  }
+ }
+ override fun onCreate(){
+  super.onCreate()
+  // Restore the standard Media3 audio output, without a custom renderer.
+  val player=ExoPlayer.Builder(this).build()
+  engine=player
+  player.addListener(listener)
+  session=MediaSession.Builder(this,player).build()
+  scope.launch{
+   while(isActive){
+    val current=analysis
+    if(current!=null){
+     val position=player.currentPosition.coerceAtLeast(0)
+     current.playbackMs=position
+     if(player.isPlaying){
+      val frame=current.frames.floorEntry(position)?.takeIf{position-it.key<=300}
+      if(frame!=null)AudioFrames.publish(frame.value)
+     }
+    }
+    delay(35)
+   }
+  }
+ }
+ override fun onGetSession(controllerInfo:MediaSession.ControllerInfo):MediaSession?=session
+ override fun onDestroy(){
+  scope.cancel();analysis=null;AudioFrames.clear()
+  engine?.removeListener(listener)
+  session?.let{it.player.release();it.release()}
+  engine=null;session=null
+  super.onDestroy()
+ }
 }
