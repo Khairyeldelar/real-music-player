@@ -207,7 +207,7 @@ private fun InformationHero(subtitle:String,dark:Boolean,version:String) {
     Column(Modifier.fillMaxWidth().shadow(4.dp,shape).clip(shape)
         .background(Brush.verticalGradient(if(dark)listOf(Color(0xFF315A70),Color(0xFF243746))else listOf(Color(0xFFD5F6FF),Color(0xFF8ED9ED),Color(0xFFFFF2DE))))
         .border(1.dp,Color.White.copy(alpha=.8f),shape).padding(18.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-        Image(painterResource(R.drawable.app_icon),"Real Music Player",Modifier.size(82.dp))
+        Image(painterResource(R.drawable.app_icon),"Real Music Player",Modifier.size(82.dp).clip(RoundedCornerShape(20.dp)))
         Spacer(Modifier.height(9.dp))
         Text("Real Music Player",fontSize=22.sp,fontWeight=FontWeight.ExtraBold,color=infoInk(dark))
         Text(subtitle,fontSize=13.sp,color=infoInk(dark),textAlign=TextAlign.Center)
