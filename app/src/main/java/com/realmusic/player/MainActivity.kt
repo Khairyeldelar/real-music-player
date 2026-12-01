@@ -699,17 +699,37 @@ private val SkyPale=Color(0xFFDDF4FF)
   // Album and text are rendered behind the transparent opening of the actual
   // raster asset. The illustrated metal and reels are never drawn with code.
   Box(Modifier.absoluteOffset(x=w*.052f,y=h*.125f).width(w*.895f).height(h*.59f)
-   .clip(RoundedCornerShape(22.dp)).background(Brush.verticalGradient(listOf(Color(0xFFADE4F5),Color(0xFF519EC3))))){
-   if(song!=null)TrackCover(song,Modifier.fillMaxSize(),56.dp)
-   else Icon(Icons.Default.MusicNote,null,tint=Color.White.copy(alpha=.8f),modifier=Modifier.align(Alignment.Center).size(51.dp))
-   Box(Modifier.fillMaxWidth().fillMaxHeight(.52f).background(Brush.verticalGradient(listOf(Color(0xFFF9E6D9).copy(alpha=.88f),Color(0xFFF9E6D9).copy(alpha=.62f),Color.Transparent))))
+   .clip(RoundedCornerShape(22.dp)).background(Brush.verticalGradient(listOf(Color(0xFF9AD9F2),Color(0xFFFDF1DB),Color(0xFFFFEBD1))))){
+   // The left/top edges follow the metallic window; the S-shaped right
+   // and bottom edge sweeps down behind the left reel like the approved mockup.
+   val waveShape=GenericShape{size,_->addPath(cassetteAlbumWave(size.width,size.height))}
+   Box(Modifier.fillMaxWidth(.54f).fillMaxHeight(.87f).clip(waveShape)
+    .background(Brush.linearGradient(listOf(Color(0xFF73B7DA),Raspberry)))){
+    if(song!=null)TrackCover(song,Modifier.fillMaxSize(),56.dp)
+    else Icon(Icons.Default.MusicNote,null,tint=Color.White.copy(alpha=.8f),modifier=Modifier.align(Alignment.Center).size(51.dp))
+   }
+   Canvas(Modifier.fillMaxWidth(.54f).fillMaxHeight(.87f)){
+    val seam=Path().apply{
+     moveTo(size.width*.90f,0f)
+     cubicTo(size.width*1.02f,size.height*.16f,size.width*1.04f,size.height*.36f,size.width*.72f,size.height*.52f)
+     cubicTo(size.width*.49f,size.height*.63f,size.width*.33f,size.height*.65f,size.width*.25f,size.height*.80f)
+     cubicTo(size.width*.15f,size.height*.94f,size.width*.06f,size.height*.99f,0f,size.height)
+    }
+    drawPath(seam,Color(0xFF5C666B).copy(alpha=.46f),style=androidx.compose.ui.graphics.drawscope.Stroke(2.4.dp.toPx()))
+    drawPath(seam,Color(0xFFF5F6F5),style=androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()))
+   }
   }
-  Column(Modifier.absoluteOffset(x=w*.12f,y=h*.16f).width(w*.76f).height(h*.24f),
+  Column(Modifier.absoluteOffset(x=w*.535f,y=h*.151f).width(w*.365f).height(h*.255f).padding(horizontal=3.dp),
    horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-   Text(song?.title?:(if(ar)"اختر أغنية" else "Choose a song"),fontSize=20.sp,fontWeight=FontWeight.ExtraBold,color=Color(0xFF10283C),
-    maxLines=2,overflow=TextOverflow.Ellipsis,textAlign=androidx.compose.ui.text.style.TextAlign.Center,lineHeight=23.sp)
+   Text(song?.title?:(if(ar)"اختر أغنية" else "Choose a song"),fontSize=if(w<350.dp)16.sp else 19.sp,fontWeight=FontWeight.ExtraBold,color=Color(0xFF172129),
+    maxLines=2,overflow=TextOverflow.Ellipsis,textAlign=androidx.compose.ui.text.style.TextAlign.Center,lineHeight=if(w<350.dp)18.sp else 21.sp)
    val artist=song?.artist?.takeUnless{it.equals("<unknown>",true)||it.equals("Unknown",true)}.orEmpty()
-   if(artist.isNotBlank())Text(artist,fontSize=13.sp,fontWeight=FontWeight.Medium,color=Color(0xFF264254),maxLines=1,overflow=TextOverflow.Ellipsis)
+   Spacer(Modifier.height(3.dp))
+   Box(Modifier.fillMaxWidth(.78f).height(1.5.dp).background(Brush.horizontalGradient(listOf(Color(0xFFC66A90),Raspberry)),RoundedCornerShape(2.dp)))
+   if(artist.isNotBlank()){
+    Spacer(Modifier.height(3.dp))
+    Text(artist,fontSize=12.sp,fontWeight=FontWeight.Medium,color=Color(0xFF26333B),maxLines=1,overflow=TextOverflow.Ellipsis,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+   }
   }
   Image(bitmap,contentDescription=null,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.FillBounds)
   Canvas(Modifier.fillMaxSize()){
@@ -735,6 +755,14 @@ private val SkyPale=Color(0xFFDDF4FF)
   }
  }
  }
+}
+
+private fun cassetteAlbumWave(w:Float,h:Float)=Path().apply{
+ moveTo(0f,0f);lineTo(w*.90f,0f)
+ cubicTo(w*1.02f,h*.16f,w*1.04f,h*.36f,w*.72f,h*.52f)
+ cubicTo(w*.49f,h*.63f,w*.33f,h*.65f,w*.25f,h*.80f)
+ cubicTo(w*.15f,h*.94f,w*.06f,h*.99f,0f,h)
+ close()
 }
 
 @Composable private fun CassetteSpectrum(samples:ByteArray,playing:Boolean,modifier:Modifier){
