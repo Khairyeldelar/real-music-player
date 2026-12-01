@@ -99,7 +99,8 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
    page=destination
   }
  }
- BackHandler(enabled=page!="home"){navigate("home")}
+ fun goBack(){navigate(if(page in setOf("privacy","disclaimer","about","developer"))"settings"else "home")}
+ BackHandler(enabled=page!="home"){goBack()}
  LaunchedEffect(closingPlayerTo){
   val target=closingPlayerTo
   if(target!=null){
@@ -183,9 +184,10 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  val accent=Raspberry;val bg=if(dark)Color(0xFF21191D) else Color(0xFFFAF7F4);val fg=if(dark)Color.White else Color(0xFF211B20)
  MaterialTheme(colorScheme=if(dark)darkColorScheme(primary=accent,background=bg,surface=Color(0xFF302329))else lightColorScheme(primary=accent,background=bg,surface=Color.White)){
  CompositionLocalProvider(LocalLayoutDirection provides if(arabic) LayoutDirection.Rtl else LayoutDirection.Ltr){
- Scaffold(containerColor=if(page=="player"&&style==0)if(dark)Color(0xFF21475D)else Color(0xFFB0E6F7)else bg,topBar={if(page=="settings") SettingsHero(arabic,dark) else if(page!="home"&&page!="player")TopAppBar(title={Text(if(page=="home")"Real Music Player" else when(page){"player"->tr("المشغل","Now playing");"settings"->tr("الإعدادات","Settings");"favorites"->tr("المفضلة","Favorites");"search"->tr("بحث","Search");"queue"->tr("قائمة الانتظار","Queue");else->tr("مكتبتي","Library")},fontWeight=FontWeight.Bold)},navigationIcon={if(page!="home")TextButton(onClick={page="home"}){Text("‹",fontSize=28.sp)}},actions={TextButton(onClick={page="search"}){Text("⌕",fontSize=25.sp)}})},bottomBar={
+ Scaffold(containerColor=if(page=="player"&&style==0)if(dark)Color(0xFF21475D)else Color(0xFFB0E6F7)else bg,topBar={if(page=="settings") SettingsHero(arabic,dark) else if(page!="home"&&page!="player")TopAppBar(title={Text(when(page){"favorites"->tr("المفضلة","Favorites");"search"->tr("بحث","Search");"queue"->tr("قائمة التشغيل الحالية","Current queue");"lists"->tr("قوائمي","My lists");"privacy"->tr("سياسة الخصوصية","Privacy policy");"disclaimer"->tr("إخلاء المسؤولية","Disclaimer");"about"->tr("لمحة عن التطبيق","About the app");"developer"->tr("مطور التطبيق","Developer");else->tr("مكتبتي","Library")},fontWeight=FontWeight.Bold)},navigationIcon={IconButton(onClick={goBack()}){Icon(if(arabic)Icons.Default.ArrowForward else Icons.Default.ArrowBack,tr("رجوع","Back"))}},actions={if(page !in setOf("privacy","disclaimer","about","developer"))IconButton(onClick={page="search"}){Icon(Icons.Default.Search,tr("بحث","Search"))}})},bottomBar={
  Column(Modifier.fillMaxWidth().background(bg).navigationBarsPadding()){
   val activeDestination=when{
+   page in setOf("privacy","disclaimer","about","developer")->"settings"
    page=="queue" || (page=="group"&&groupType=="lists")->"lists"
    page in listOf("songs","album","artist","folder","group","search")->"home"
    else->page
@@ -215,7 +217,8 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  "settings"->SettingsPage(Modifier.padding(pad),arabic,dark,style,wave,visual,sleep,if(visual&&playing)audioFrame.bands else FloatArray(0),tabOrder,hiddenTabs,{order,hidden->updateTabs(order,hidden)},
   {dark=it;prefs.edit().putBoolean("dark",it).apply()},{arabic=it;prefs.edit().putBoolean("ar",it).apply()},
   {style=it;prefs.edit().putInt("style",it).apply()},{wave=it;prefs.edit().putInt("wave",it).apply()},
-  {visual=it;prefs.edit().putBoolean("live_spectrum_v2",it).apply()},scan,{dialog="timer"})
+  {visual=it;prefs.edit().putBoolean("live_spectrum_v2",it).apply()},scan,{dialog="timer"},{navigate(it)})
+ "privacy","disclaimer","about","developer"->MusicInformationPage(page,arabic,dark,Modifier.padding(pad))
  }
  if(page=="player"){
   val collapse by animateFloatAsState(if(closingPlayerTo!=null)1f else playerDrag,animationSpec=tween(if(closingPlayerTo!=null)360 else 100,easing=FastOutSlowInEasing),label="player-to-dock")
@@ -487,11 +490,13 @@ private val Peach=Color(0xFFFFB49B)
  modifier:Modifier,ar:Boolean,dark:Boolean,style:Int,wave:Int,visual:Boolean,sleep:Long,bands:FloatArray,
  tabOrder:List<String>,hiddenTabs:Set<String>,onTabs:(List<String>,Set<String>)->Unit,
  onDark:(Boolean)->Unit,onLanguage:(Boolean)->Unit,onStyle:(Int)->Unit,onWave:(Int)->Unit,
- onVisual:(Boolean)->Unit,scan:()->Unit,timer:()->Unit
+ onVisual:(Boolean)->Unit,scan:()->Unit,timer:()->Unit,onInfo:(String)->Unit
 ){
  fun t(a:String,b:String)=if(ar)a else b
  val ink=if(dark)Color(0xFFFFF4F8)else Color(0xFF271C24)
  val muted=ink.copy(alpha=.68f)
+ val context=LocalContext.current
+ val version=remember(context){installedMusicVersion(context)}
  val styleNames=listOf(t("كاسيت 3D","Cassette 3D"),t("دائري","Circle"),t("كلاسيكي","Retro"),t("أسطوانة","Vinyl"))
  val waveNames=listOf(t("مستطيلات","Bars"),t("موجة ناعمة","Wave"),t("دائرية","Ring"),t("انعكاس","Mirror"))
  var picker by remember{mutableStateOf("")}
@@ -530,6 +535,20 @@ private val Peach=Color(0xFFFFB49B)
    SettingsChoice(Icons.Default.Language,t("اللغة","Language"),if(ar)"العربية" else "English",dark){picker="language"}
    SettingsDivider(dark)
    SettingsToggle(Icons.Default.DarkMode,t("الوضع الداكن","Dark mode"),dark,dark,onDark)
+  }
+  SettingsGroup(t("عن التطبيق","About & legal"),Icons.Default.Info,true,dark){
+   SettingsChoice(Icons.Default.PrivacyTip,t("سياسة الخصوصية","Privacy policy"),"",dark){onInfo("privacy")}
+   SettingsDivider(dark)
+   SettingsChoice(Icons.Default.Gavel,t("إخلاء المسؤولية","Disclaimer"),"",dark){onInfo("disclaimer")}
+   SettingsDivider(dark)
+   SettingsChoice(Icons.Default.Info,t("لمحة عن التطبيق","About the app"),version.name,dark){onInfo("about")}
+   SettingsDivider(dark)
+   SettingsChoice(Icons.Default.Person,t("معلومات عن مطور التطبيق","About the developer"),"",dark){onInfo("developer")}
+  }
+  SettingsGroup(t("دعم التطبيق","Support the app"),Icons.Default.FavoriteBorder,false,dark){
+   SettingsChoice(Icons.Default.Share,t("مشاركة التطبيق","Share the app"),"",dark){shareMusicApp(context)}
+   SettingsDivider(dark)
+   SettingsChoice(Icons.Default.StarRate,t("تقييم التطبيق","Rate the app"),"",dark){openMusicPlayStore(context,context.packageName)}
   }
   Spacer(Modifier.height(3.dp))
  }
