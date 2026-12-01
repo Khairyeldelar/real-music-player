@@ -186,7 +186,6 @@ internal fun MusicInformationPage(page:String,ar:Boolean,dark:Boolean,modifier:M
                     InfoLink(Icons.Default.PlayCircleOutline,"YouTube",dark){openMusicLink(context,"https://www.youtube.com/@khairyeldelar")}
                     InfoLink(Icons.Default.CameraAlt,"Instagram",dark){openMusicLink(context,"https://www.instagram.com/khairy.eldelar")}
                     InfoLink(Icons.Default.People,"Facebook",dark){openMusicLink(context,"https://www.facebook.com/khairy.eldelar")}
-                    InfoLink(Icons.Default.Code,"GitHub",dark){openMusicLink(context,"https://github.com/Khairyeldelar")}
                     InfoLink(Icons.Default.Shop,t("صفحة المطور على Google Play","Google Play developer profile"),dark){openMusicLink(context,"https://play.google.com/store/apps/dev?id=5806307670414876238")}
                 }
                 InfoCard(t("تطبيقاتي على Google Play","My apps on Google Play"),Icons.Default.Apps,dark) {
