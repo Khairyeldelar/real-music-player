@@ -21,6 +21,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.asImageBitmap
@@ -193,7 +195,21 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  var current by remember{mutableStateOf<Song?>(null)}; var playing by remember{mutableStateOf(false)}; var pos by remember{mutableLongStateOf(0)}; var duration by remember{mutableLongStateOf(0)}; var queue by remember{mutableStateOf(listOf<Song>())}; var sleep by remember{mutableLongStateOf(0)}
  var dialog by remember{mutableStateOf("")}; var name by remember{mutableStateOf("")}; var selected by remember{mutableStateOf<Song?>(null)}
  var visual by remember{mutableStateOf(prefs.getBoolean("live_spectrum_v2",true))}
- LaunchedEffect(player,songs){while(true){if(player!=null){current=songs.find{it.id.toString()==player.currentMediaItem?.mediaId};playing=player.isPlaying;pos=player.currentPosition;duration=player.duration.coerceAtLeast(0);queue=(0 until player.mediaItemCount).mapNotNull{i->songs.find{it.id.toString()==player.getMediaItemAt(i).mediaId}};if(sleep>0&&System.currentTimeMillis()>=sleep){player.pause();sleep=0}};delay(250)}}
+ val songIndex=remember(songs){songs.associateBy{it.id.toString()}}
+ // Only the clock needs polling. A playlist is rebuilt on timeline changes,
+ // rather than scanning every local song for every queue entry four times/s.
+ LaunchedEffect(player){
+  while(true){
+   if(player!=null){
+    if(page=="player"&&!playerDragging&&closingPlayerTo==null&&!returningPlayer){
+     pos=player.currentPosition
+     duration=player.duration.coerceAtLeast(0)
+    }
+    if(sleep>0&&System.currentTimeMillis()>=sleep){player.pause();sleep=0}
+   }
+   delay(250)
+  }
+ }
  fun resumePlayback(){
   val p=player?:return
   if(p.mediaItemCount==0)return
@@ -213,8 +229,20 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   p.play()
   page="player"
  }
- DisposableEffect(player,arabic){
+ DisposableEffect(player,arabic,songIndex){
+  fun syncCurrent(){
+   current=player?.currentMediaItem?.mediaId?.let{songIndex[it]}
+   playing=player?.isPlaying==true
+   pos=player?.currentPosition?:0L
+   duration=(player?.duration?:0L).coerceAtLeast(0L)
+  }
+  fun syncQueue(){
+   queue=if(player==null)emptyList()else (0 until player.mediaItemCount).mapNotNull{i->songIndex[player.getMediaItemAt(i).mediaId]}
+  }
   val listener=object:Player.Listener{
+   override fun onTimelineChanged(timeline:Timeline,reason:Int){syncQueue();syncCurrent()}
+   override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){syncCurrent()}
+   override fun onPlaybackStateChanged(playbackState:Int){syncCurrent()}
    override fun onIsPlayingChanged(isPlaying:Boolean){playing=isPlaying}
    override fun onPlayerError(error:PlaybackException){
     android.util.Log.e("RealMusicPlayer","Playback failed",error)
@@ -222,6 +250,8 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
    }
   }
   player?.addListener(listener)
+  syncQueue()
+  syncCurrent()
   onDispose{player?.removeListener(listener)}
  }
  fun favorite(s:Song){val id=s.id.toString();fav=if(id in fav)fav-id else fav+id;prefs.edit().putStringSet("fav",fav).apply()}
@@ -266,6 +296,8 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  }
  if(page=="player"){
   val lift=with(LocalDensity.current){32.dp.toPx()}
+  val playerLayer=rememberGraphicsLayer()
+  val freezeLayer=playerDragging||closingPlayerTo!=null||returningPlayer
   Box(Modifier.padding(pad).fillMaxSize().then(dismissGesture)){
    Box(Modifier.fillMaxSize().graphicsLayer{
     val collapse=playerDrag.coerceIn(0f,1f)
@@ -276,6 +308,12 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
     scaleX=scale
     scaleY=scale
     translationY=(size.height*.95f+lift)*collapse
+   }.drawWithContent{
+    // Record the player once and replay the same display list while swiping.
+    if(!freezeLayer||playerLayer.size==IntSize.Zero){
+     playerLayer.record{this@drawWithContent.drawContent()}
+    }
+    drawLayer(playerLayer)
    }){
    FloatingPlayer(current,playing,pos,duration,visual,wave,style,dark,arabic,current?.id?.toString()?.let{it in fav}==true,player?.shuffleModeEnabled==true,player?.repeatMode?:0,Modifier.fillMaxSize(),{navigate("home")},{navigate("settings")},{navigate("lists")},{current?.let{favorite(it)}},{if(playing)player?.pause()else if(current!=null)resumePlayback()else if(songs.isNotEmpty())play(songs.first(),songs)else navigate("home")},{player?.seekToPreviousMediaItem()},{player?.seekToNextMediaItem()},{player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled}},{player?.let{it.repeatMode=(it.repeatMode+1)%3}},{player?.seekTo((it*duration).toLong())},{dialog="timer"},{dialog="waves"},{navigate("search")},playerDragging||closingPlayerTo!=null||returningPlayer)
    }
@@ -300,9 +338,36 @@ private val Peach=Color(0xFFFFB49B)
 @Composable private fun SongArt(song:Song,size:Dp){
  TrackCover(song,Modifier.size(size),size*.55f)
 }
+private object LocalCoverCache{
+ val images=object:android.util.LruCache<Long,android.graphics.Bitmap>(16*1024*1024){
+  override fun sizeOf(key:Long,value:android.graphics.Bitmap)=value.allocationByteCount
+ }
+ val missing=android.util.LruCache<Long,Boolean>(512)
+}
 @Composable private fun TrackCover(song:Song,modifier:Modifier,iconSize:Dp){
  val context=LocalContext.current
- val art by produceState<android.graphics.Bitmap?>(null,song.id){value=withContext(Dispatchers.IO){runCatching{val r=android.media.MediaMetadataRetriever();try{r.setDataSource(context,ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,song.id));r.embeddedPicture?.let{bytes->val opts=android.graphics.BitmapFactory.Options().apply{inSampleSize=2};android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)}}finally{r.release()}}.getOrNull()}}
+ val art by produceState<android.graphics.Bitmap?>(LocalCoverCache.images.get(song.id),song.id){
+  value=LocalCoverCache.images.get(song.id)
+  if(value==null&&LocalCoverCache.missing.get(song.id)!=true){
+   value=withContext(Dispatchers.IO){
+    runCatching{
+     val retriever=android.media.MediaMetadataRetriever()
+     try{
+      retriever.setDataSource(context,ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,song.id))
+      val bytes=retriever.embeddedPicture
+      if(bytes==null){LocalCoverCache.missing.put(song.id,true);null}else{
+       val bounds=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+       android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+       var sample=1
+       while(maxOf(bounds.outWidth,bounds.outHeight)/sample>800)sample*=2
+       val opts=android.graphics.BitmapFactory.Options().apply{inSampleSize=sample}
+       android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)?.also{LocalCoverCache.images.put(song.id,it)}
+      }
+     }finally{retriever.release()}
+    }.getOrNull()
+   }
+  }
+ }
  Box(modifier.clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xFF83D4F5),Raspberry))),contentAlignment=Alignment.Center){if(art!=null)Image(art!!.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)else Icon(Icons.Default.MusicNote,null,tint=Color.White,modifier=Modifier.size(iconSize))}
 }
 
@@ -442,8 +507,9 @@ private val Peach=Color(0xFFFFB49B)
  val labels=listOf(t("الرئيسية","Home"),t("قوائمي","My lists"),t("المشغل","Player"),t("المفضلة","Favorites"),t("المزيد","More"))
  val icons=listOf(Icons.Default.Home,Icons.Default.QueueMusic,Icons.Default.MusicNote,Icons.Default.FavoriteBorder,Icons.Default.Settings)
  val ivory=if(dark)listOf(Color(0xFF665560),Color(0xFF4A3A46),Color(0xFF332932))else listOf(Color(0xFFFFFEF9),Color(0xFFF9F1E4),Color(0xFFEADBC6))
- Box(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=3.dp).height(72.dp)){
-  Box(Modifier.align(Alignment.Center).fillMaxWidth().height(63.dp)
+ BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=15.dp,vertical=3.dp).height(72.dp)){
+  val buttonSize=(maxWidth*.215f).coerceIn(56.dp,73.dp)
+  Box(Modifier.align(Alignment.Center).fillMaxWidth().height(62.dp)
    .shadow(5.dp,dock).clip(dock)
    .background(Brush.verticalGradient(if(dark)listOf(Color(0xFF9CDEEA),Color(0xFF438FA8),Color(0xFF22566C))else listOf(Color(0xFFC3F4FA),Color(0xFF81CFDB),Color(0xFF4BADC1),Color(0xFF2D879C))))
    .border(1.5.dp,Color(0xFF9FE5EF),dock).padding(3.dp)){
@@ -452,12 +518,11 @@ private val Peach=Color(0xFFFFB49B)
     .border(1.dp,Color(0xFF5099AB).copy(alpha=.55f),RoundedCornerShape(19.dp)))
   }
   Row(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal=5.dp),
-   horizontalArrangement=Arrangement.spacedBy(0.dp),verticalAlignment=Alignment.CenterVertically){
+   horizontalArrangement=Arrangement.spacedBy((-1).dp),verticalAlignment=Alignment.CenterVertically){
    keys.forEachIndexed{i,key->
     val isActive=active==key
     if(key=="player"){
-     BoxWithConstraints(Modifier.weight(1.19f).height(72.dp).zIndex(1f),contentAlignment=Alignment.Center){
-      val buttonSize=minOf(maxWidth,69.dp)
+     Box(Modifier.width(buttonSize).height(72.dp).zIndex(1f),contentAlignment=Alignment.Center){
       Box(Modifier.size(buttonSize).shadow(5.dp,CircleShape).clip(CircleShape)
        .background(Brush.verticalGradient(listOf(Color(0xFFED6A91),Color(0xFFD64176),Color(0xFFC1275B),Color(0xFFA8204E))))
        .border(1.4.dp,Color(0xFFF7A2BA),CircleShape)
@@ -473,9 +538,9 @@ private val Peach=Color(0xFFFFB49B)
      }
     }else{
      val shape=RoundedCornerShape(12.dp)
-     Column(Modifier.weight(1f).height(53.dp).shadow(3.dp,shape).clip(shape)
+     Column(Modifier.weight(1f).height(52.dp).shadow(4.dp,shape).clip(shape)
       .background(Brush.verticalGradient(ivory))
-      .border(.9.dp,if(dark)Color.White.copy(alpha=.24f)else Color(0xFFFFF9EE),shape)
+      .border(1.4.dp,Brush.verticalGradient(if(dark)listOf(Color(0xFF8A7883),Color(0xFF342832))else listOf(Color(0xFFFFFFFF),Color(0xFFF7EEE0),Color(0xFFCCBFA9))),shape)
       .clickable{onNavigate(key)}.padding(horizontal=1.dp),
       horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
       Icon(icons[i],labels[i],tint=if(isActive)selected else ink,modifier=Modifier.size(22.dp))
