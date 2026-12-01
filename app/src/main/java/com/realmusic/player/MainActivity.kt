@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.animation.core.*
@@ -38,6 +39,9 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.media3.common.*
 import androidx.media3.session.*
 import kotlinx.coroutines.delay
@@ -45,7 +49,7 @@ import kotlin.math.*
 import org.json.JSONObject
 import org.json.JSONArray
 
-data class Song(val id: Long,val title:String,val artist:String,val album:String,val folder:String,val duration:Long) {
+data class Song(val id: Long,val title:String,val artist:String,val album:String,val folder:String,val duration:Long,val dateAdded:Long=0L) {
  fun item()=MediaItem.Builder().setMediaId(id.toString()).setUri(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,id)).setMediaMetadata(MediaMetadata.Builder().setTitle(title).setArtist(artist).setAlbumTitle(album).build()).build()
 }
 class MainActivity: ComponentActivity() {
@@ -60,10 +64,18 @@ class MainActivity: ComponentActivity() {
   requestLibrary()
  }
  private fun requestLibrary(){val p=if(Build.VERSION.SDK_INT>=33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE; if(checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED) scan() else permission.launch(p)}
- private fun scan(){ val result=mutableListOf<Song>(); val columns=arrayOf("_id","title","artist","album","_data","duration"); runCatching { contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,columns,"duration > 0",null,"title ASC")?.use { c->while(c.moveToNext()) result.add(Song(c.getLong(0),c.getString(1)?:"Unknown",c.getString(2)?:"Unknown",c.getString(3)?:"Unknown",c.getString(4)?.substringBeforeLast('/')?.substringAfterLast('/')?:"Music",c.getLong(5))) } }; songs=result }
+ private fun scan(){ val result=mutableListOf<Song>(); val columns=arrayOf("_id","title","artist","album","_data","duration","date_added"); runCatching { contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,columns,"duration > 0",null,"title ASC")?.use { c->while(c.moveToNext()) result.add(Song(c.getLong(0),c.getString(1)?:"Unknown",c.getString(2)?:"Unknown",c.getString(3)?:"Unknown",c.getString(4)?.substringBeforeLast('/')?.substringAfterLast('/')?:"Music",c.getLong(5),c.getLong(6))) } }; songs=result }
  override fun onDestroy(){MediaController.releaseFuture(future);super.onDestroy()}
 }
 private val accents=listOf(Color(0xFF00CFFF),Color(0xFFB65CFF),Color(0xFFFFB340),Color(0xFFFF4F93))
+private val allLibraryTabs=listOf("songs","artist","album","folder","favorites")
+private fun libraryTabLabel(tab:String,ar:Boolean)=when(tab){
+ "songs"->if(ar)"الأغاني"else "Songs"
+ "artist"->if(ar)"الفنانون"else "Artists"
+ "album"->if(ar)"الألبومات"else "Albums"
+ "folder"->if(ar)"المجلدات"else "Folders"
+ else->if(ar)"المفضلة"else "Favorites"
+}
 private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAtLeast(0)/1000%60)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun MusicApp(songs:List<Song>,player:MediaController?,scan:()->Unit){
@@ -72,6 +84,18 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  fun tr(a:String,b:String)=if(arabic)a else b
  var style by remember{mutableIntStateOf(prefs.getInt("style",0))}; var wave by remember{mutableIntStateOf(prefs.getInt("wave",0))}
  var page by remember{mutableStateOf("home")}; var query by remember{mutableStateOf("")}; var group by remember{mutableStateOf("")}; var groupType by remember{mutableStateOf("")}
+ BackHandler(enabled=page!="home"){page="home"}
+ var tabOrder by remember{mutableStateOf((prefs.getString("library_tabs_order","")!!.split(",").filter{it in allLibraryTabs}+allLibraryTabs).distinct())}
+ var hiddenTabs by remember{mutableStateOf(prefs.getStringSet("library_tabs_hidden",setOf("favorites"))!!.toSet().filter{it in allLibraryTabs}.toSet().let{if(it.size==allLibraryTabs.size)it-"songs"else it})}
+ val visibleTabs=tabOrder.filterNot{it in hiddenTabs}
+ var libraryTab by remember{mutableStateOf(visibleTabs.first())}
+ var librarySort by remember{mutableIntStateOf(prefs.getInt("library_sort",0).coerceIn(0,5))}
+ fun updateTabs(order:List<String>,hidden:Set<String>){
+  if(order.none{it !in hidden})return
+  tabOrder=order;hiddenTabs=hidden
+  if(libraryTab in hidden)libraryTab=order.first{it !in hidden}
+  prefs.edit().putString("library_tabs_order",order.joinToString(",")).putStringSet("library_tabs_hidden",hidden).apply()
+ }
  LaunchedEffect(dark,page){
   (ctx as? android.app.Activity)?.window?.let{window->
    androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).apply{
@@ -144,16 +168,17 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  val modifier=Modifier.padding(pad).fillMaxSize().padding(16.dp)
  @Composable fun Rows(tracks:List<Song>){LazyColumn(Modifier.fillMaxSize()){items(tracks){s->Row(Modifier.fillMaxWidth().clickable{play(s,tracks)}.padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){SongArt(s,48.dp);Column(Modifier.weight(1f).padding(horizontal=12.dp)){Text(s.title,maxLines=1,fontWeight=FontWeight.SemiBold);Text(s.artist+" • "+time(s.duration),fontSize=12.sp,color=fg.copy(alpha=.65f))};TextButton(onClick={favorite(s)}){Text(if(s.id.toString() in fav)"♥" else "♡")};TextButton(onClick={selected=s;dialog="song"}){Text("⋮")}};HorizontalDivider(color=fg.copy(alpha=.08f))}}}
  when(page){
- "home"->RaspberryHome(songs,current,playing,arabic,dark,Modifier.padding(pad),
+ "home"->RaspberryHome(songs,current,playing,arabic,dark,Modifier.padding(pad),visibleTabs,libraryTab,fav,librarySort,
+  {libraryTab=it},{librarySort=it;prefs.edit().putInt("library_sort",it).apply()},
   {s,tracks->if(current?.id==s.id) page="player" else {play(s,tracks);page="home"}},
   {selected=it;dialog="song"},{page="search"},
-  {tracks->if(tracks.isNotEmpty()){player?.let{it.shuffleModeEnabled=true};play(tracks.random(),tracks);page="home"}},scan,
+  scan,
   {g,type->group=g;groupType=type;page="group"})
 
  "songs","favorites","search","queue","group"->Column(modifier){if(page=="search")OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text(tr("ابحث عن أغنية أو فنان","Search songs or artists"))});Rows(when(page){"favorites"->songs.filter{it.id.toString() in fav};"search"->songs.filter{it.title.contains(query,true)||it.artist.contains(query,true)};"queue"->queue;"group"->songs.filter{when(groupType){"album"->it.album==group;"artist"->it.artist==group;"folder"->it.folder==group;else->it.id.toString() in lists[group].orEmpty()}};else->songs})}
  "album","artist","folder","lists"->Column(modifier){if(page=="lists")Button(onClick={name="";dialog="new"}){Text(tr("إنشاء قائمة","New playlist"))};val groups=when(page){"album"->songs.map{it.album};"artist"->songs.map{it.artist};"folder"->songs.map{it.folder};else->lists.keys.toList()}.distinct().sorted();LazyColumn{items(groups){g->ListItem(headlineContent={Text(g)},leadingContent={Text("♫",color=accent)},modifier=Modifier.clickable{group=g;groupType=page;page="group"})}}}
  "player"->FloatingPlayer(current,playing,pos,duration,samples,wave,style,dark,arabic,current?.id?.toString()?.let{it in fav}==true,player?.shuffleModeEnabled==true,player?.repeatMode?:0,Modifier.padding(pad),{page="home"},{page="settings"},{page="queue"},{current?.let{favorite(it)}},{if(playing)player?.pause()else if(current!=null)resumePlayback()else if(songs.isNotEmpty())play(songs.first(),songs)else page="songs"},{player?.seekToPreviousMediaItem()},{player?.seekToNextMediaItem()},{player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled}},{player?.let{it.repeatMode=(it.repeatMode+1)%3}},{player?.seekTo((it*duration).toLong())},{dialog="timer"},{dialog="waves"},{page="search"})
- "settings"->SettingsPage(Modifier.padding(pad),arabic,dark,style,wave,visual,sleep,if(visual&&playing)audioFrame.bands else FloatArray(0),
+ "settings"->SettingsPage(Modifier.padding(pad),arabic,dark,style,wave,visual,sleep,if(visual&&playing)audioFrame.bands else FloatArray(0),tabOrder,hiddenTabs,{order,hidden->updateTabs(order,hidden)},
   {dark=it;prefs.edit().putBoolean("dark",it).apply()},{arabic=it;prefs.edit().putBoolean("ar",it).apply()},
   {style=it;prefs.edit().putInt("style",it).apply()},{wave=it;prefs.edit().putInt("wave",it).apply()},
   {visual=it;prefs.edit().putBoolean("live_spectrum_v2",it).apply()},scan,{dialog="timer"})
@@ -184,7 +209,8 @@ private val Peach=Color(0xFFFFB49B)
 
 @Composable private fun RaspberryHome(
  songs:List<Song>,current:Song?,playing:Boolean,ar:Boolean,dark:Boolean,modifier:Modifier,
- play:(Song,List<Song>)->Unit,menu:(Song)->Unit,search:()->Unit,shuffle:(List<Song>)->Unit,
+ visibleTabs:List<String>,tab:String,favorites:Set<String>,sort:Int,onTab:(String)->Unit,onSort:(Int)->Unit,
+ play:(Song,List<Song>)->Unit,menu:(Song)->Unit,search:()->Unit,
  scan:()->Unit,openGroup:(String,String)->Unit
 ){
  fun t(a:String,b:String)=if(ar)a else b
@@ -192,28 +218,34 @@ private val Peach=Color(0xFFFFB49B)
  val muted=ink.copy(alpha=.62f)
  val keyColor=if(dark)Color(0xFFFF9CBD) else Raspberry
  val paper=if(dark)Color(0xFF33252D) else Color(0xFFFFFCFA)
- var tab by remember{mutableIntStateOf(0)}
- var sort by remember{mutableIntStateOf(0)}
  var sortOpen by remember{mutableStateOf(false)}
- val tracks=remember(songs,sort){when(sort){1->songs.sortedBy{it.artist.lowercase()};2->songs.sortedBy{it.duration};3->songs.sortedByDescending{it.duration};else->songs.sortedBy{it.title.lowercase()}}}
- val types=listOf("songs","artist","album","folder")
- val labels=listOf(t("الأغاني","Songs"),t("الفنانون","Artists"),t("الألبومات","Albums"),t("المجلدات","Folders"))
+ val tracks=remember(songs,sort,tab,favorites){
+  val source=if(tab=="favorites")songs.filter{it.id.toString() in favorites}else songs
+  when(sort){
+   1->source.sortedBy{it.artist.lowercase()}
+   2->source.sortedBy{it.duration}
+   3->source.sortedByDescending{it.duration}
+   4->source.sortedWith(compareByDescending<Song>{it.dateAdded}.thenByDescending{it.id})
+   5->source.sortedWith(compareBy<Song>{it.dateAdded}.thenBy{it.id})
+   else->source.sortedBy{it.title.lowercase()}
+  }
+ }
  Column(modifier.fillMaxSize().padding(horizontal=16.dp)){
   Row(Modifier.fillMaxWidth().height(62.dp),verticalAlignment=Alignment.CenterVertically){
    Text(t("المكتبة","Library"),Modifier.weight(1f),fontSize=27.sp,fontWeight=FontWeight.ExtraBold,color=ink)
+   IconButton(onClick=search){Icon(Icons.Default.Search,t("بحث","Search"),tint=ink)}
    Box{
-    IconButton(onClick={sortOpen=true}){Icon(Icons.Default.Sort,t("ترتيب","Sort"),tint=ink)}
+    Box(Modifier.size(42.dp).shadow(5.dp,RoundedCornerShape(12.dp))
+     .clip(RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(Color(0xFFC94A74),Color(0xFF8C1740))))
+     .clickable{sortOpen=true}.padding(9.dp),contentAlignment=Alignment.Center){
+     Icon(Icons.Default.Sort,t("ترتيب","Sort"),tint=Color.White)
+    }
     DropdownMenu(expanded=sortOpen,onDismissRequest={sortOpen=false}){
-     listOf(t("الاسم","Title"),t("الفنان","Artist"),t("الأقصر مدة","Shortest"),t("الأطول مدة","Longest")).forEachIndexed{i,label->
-      DropdownMenuItem(text={Text(label)},onClick={sort=i;sortOpen=false},trailingIcon={if(sort==i)Icon(Icons.Default.Check,null,tint=keyColor)})
+     listOf(t("الاسم","Title"),t("الفنان","Artist"),t("الأقصر مدة","Shortest"),t("الأطول مدة","Longest"),
+      t("من الأحدث للأقدم","Newest first"),t("من الأقدم للأحدث","Oldest first")).forEachIndexed{i,label->
+      DropdownMenuItem(text={Text(label)},onClick={onSort(i);sortOpen=false},trailingIcon={if(sort==i)Icon(Icons.Default.Check,null,tint=keyColor)})
      }
     }
-   }
-   IconButton(onClick=search){Icon(Icons.Default.Search,t("بحث","Search"),tint=ink)}
-   Box(Modifier.size(42.dp).shadow(5.dp,RoundedCornerShape(12.dp))
-    .clip(RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(Color(0xFFC94A74),Color(0xFF8C1740))))
-    .clickable{shuffle(tracks)}.padding(9.dp),contentAlignment=Alignment.Center){
-    Icon(Icons.Default.Shuffle,t("تشغيل عشوائي","Shuffle"),tint=Color.White)
    }
   }
   // Raised, unified segmented capsule inspired by concept 14.
@@ -222,12 +254,12 @@ private val Peach=Color(0xFFFFB49B)
    .background(Brush.verticalGradient(if(dark)listOf(Color(0xFF59404E),Color(0xFF382630))else listOf(Color(0xFFFFF4F8),Color(0xFFF7D8E3))))
    .border(1.dp,Color.White.copy(alpha=if(dark).09f else .70f),RoundedCornerShape(28.dp)).padding(3.dp),
    verticalAlignment=Alignment.CenterVertically){
-   labels.forEachIndexed{i,label->
-    val active=i==tab
+   visibleTabs.forEach{key->
+    val active=key==tab
     Box(Modifier.weight(1f).height(41.dp).then(if(active)Modifier.shadow(2.dp,RoundedCornerShape(24.dp))else Modifier)
      .clip(RoundedCornerShape(24.dp)).background(if(active)Brush.verticalGradient(listOf(Color(0xFFC54270),Color(0xFF941B48)))else Brush.verticalGradient(listOf(Color.Transparent,Color.Transparent)))
-     .clickable{tab=i},contentAlignment=Alignment.Center){
-     Text(label,fontSize=12.sp,fontWeight=FontWeight.Bold,color=if(active)Color.White else ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+     .clickable{onTab(key)},contentAlignment=Alignment.Center){
+     Text(libraryTabLabel(key,ar),fontSize=if(visibleTabs.size>4)10.sp else 12.sp,fontWeight=FontWeight.Bold,color=if(active)Color.White else ink,maxLines=1,overflow=TextOverflow.Ellipsis)
     }
    }
   }
@@ -237,7 +269,13 @@ private val Peach=Color(0xFFFFB49B)
     Text(t("لا توجد ملفات صوتية","No audio files"),color=ink,modifier=Modifier.padding(12.dp))
     Button(onClick=scan){Text(t("فحص الهاتف","Scan device"))}
    }
-  }else if(tab==0){
+  }else if(tab=="songs"||tab=="favorites"){
+   if(tracks.isEmpty()){
+    Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+     Icon(Icons.Default.FavoriteBorder,null,tint=keyColor,modifier=Modifier.size(48.dp))
+     Text(t("لا توجد أغاني في المفضلة","No favorite songs"),color=ink,modifier=Modifier.padding(12.dp))
+    }
+   }else
    LazyColumn(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(paper),
     contentPadding=PaddingValues(horizontal=4.dp,vertical=4.dp)){
     items(tracks,key={it.id}){s->
@@ -263,13 +301,22 @@ private val Peach=Color(0xFFFFB49B)
     }
    }
   }else{
-   val groups=remember(songs,tab){songs.groupBy{when(tab){1->it.artist;2->it.album;else->it.folder}}.toSortedMap()}
+   val groups=remember(songs,tab,sort){
+    val entries=songs.groupBy{when(tab){"artist"->it.artist;"album"->it.album;else->it.folder}}.entries.toList()
+    when(sort){
+     4->entries.sortedByDescending{it.value.maxOf{song->song.dateAdded}}
+     5->entries.sortedBy{it.value.minOf{song->song.dateAdded}}
+     2->entries.sortedBy{it.value.sumOf{song->song.duration}}
+     3->entries.sortedByDescending{it.value.sumOf{song->song.duration}}
+     else->entries.sortedBy{it.key.lowercase()}
+    }
+   }
    LazyColumn(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(paper),contentPadding=PaddingValues(4.dp)){
-    items(groups.entries.toList(),key={it.key}){entry->
-     Row(Modifier.fillMaxWidth().clickable{openGroup(entry.key,types[tab])}.padding(10.dp),verticalAlignment=Alignment.CenterVertically){
-      if(tab==2){SongArt(entry.value.first(),50.dp)}else{
+    items(groups,key={it.key}){entry->
+     Row(Modifier.fillMaxWidth().clickable{openGroup(entry.key,tab)}.padding(10.dp),verticalAlignment=Alignment.CenterVertically){
+      if(tab=="album"){SongArt(entry.value.first(),50.dp)}else{
        Box(Modifier.size(50.dp).shadow(3.dp,RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(if(dark)Color(0xFF75435B)else RoseLight,if(dark)Color(0xFF4D293B)else Color(0xFFFFC4D8))),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){
-        Icon(if(tab==1)Icons.Default.Person else Icons.Default.Folder,null,tint=keyColor,modifier=Modifier.size(27.dp))
+        Icon(if(tab=="artist")Icons.Default.Person else Icons.Default.Folder,null,tint=keyColor,modifier=Modifier.size(27.dp))
        }
       }
       Column(Modifier.weight(1f).padding(horizontal=12.dp)){
@@ -361,6 +408,7 @@ private val Peach=Color(0xFFFFB49B)
 
 @Composable private fun SettingsPage(
  modifier:Modifier,ar:Boolean,dark:Boolean,style:Int,wave:Int,visual:Boolean,sleep:Long,bands:FloatArray,
+ tabOrder:List<String>,hiddenTabs:Set<String>,onTabs:(List<String>,Set<String>)->Unit,
  onDark:(Boolean)->Unit,onLanguage:(Boolean)->Unit,onStyle:(Int)->Unit,onWave:(Int)->Unit,
  onVisual:(Boolean)->Unit,scan:()->Unit,timer:()->Unit
 ){
@@ -398,6 +446,8 @@ private val Peach=Color(0xFFFFB49B)
     if(sleep>System.currentTimeMillis())t("مفعّل","On")else t("إيقاف","Off"),dark,timer)
   }
   SettingsGroup(t("المكتبة والتطبيق","Library & app"),Icons.Default.Layers,false,dark){
+   SettingsChoice(Icons.Default.ViewWeek,t("ترتيب تبويبات المكتبة","Library tabs"),"${tabOrder.count{it !in hiddenTabs}}",dark){picker="tabs"}
+   SettingsDivider(dark)
    SettingsChoice(Icons.Default.Refresh,t("إعادة فحص الملفات","Rescan files"),"",dark,scan)
    SettingsDivider(dark)
    SettingsChoice(Icons.Default.Language,t("اللغة","Language"),if(ar)"العربية" else "English",dark){picker="language"}
@@ -406,7 +456,24 @@ private val Peach=Color(0xFFFFB49B)
   }
   Spacer(Modifier.height(3.dp))
  }
- if(picker.isNotEmpty()){
+ if(picker=="tabs"){
+  AlertDialog(onDismissRequest={picker=""},title={Text(t("تخصيص تبويبات المكتبة","Customize library tabs"),fontWeight=FontWeight.Bold)},
+   text={Column(Modifier.verticalScroll(rememberScrollState())){
+    Text(t("استخدم الأسهم للترتيب والمفتاح للإظهار أو الإخفاء. أول تبويب ظاهر هو أول تبويب في المكتبة.","Use arrows to reorder and the switch to show or hide tabs."),fontSize=12.sp,color=muted,modifier=Modifier.padding(bottom=10.dp))
+    tabOrder.forEachIndexed{i,key->
+     val shown=key !in hiddenTabs
+     Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+      Text(libraryTabLabel(key,ar),Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=14.sp,color=ink)
+      IconButton(onClick={val order=tabOrder.toMutableList();val moved=order.removeAt(i);order.add(i-1,moved);onTabs(order,hiddenTabs)},enabled=i>0,modifier=Modifier.size(36.dp)){Icon(Icons.Default.KeyboardArrowUp,t("تحريك لأعلى","Move up"))}
+      IconButton(onClick={val order=tabOrder.toMutableList();val moved=order.removeAt(i);order.add(i+1,moved);onTabs(order,hiddenTabs)},enabled=i<tabOrder.lastIndex,modifier=Modifier.size(36.dp)){Icon(Icons.Default.KeyboardArrowDown,t("تحريك لأسفل","Move down"))}
+      Switch(checked=shown,onCheckedChange={checked->onTabs(tabOrder,if(checked)hiddenTabs-key else hiddenTabs+key)},enabled=!shown||tabOrder.count{it !in hiddenTabs}>1,
+       modifier=Modifier.graphicsLayer{scaleX=.84f;scaleY=.84f})
+     }
+     HorizontalDivider(color=ink.copy(alpha=.08f))
+    }
+   }},confirmButton={TextButton(onClick={picker=""}){Text(t("تم","Done"))}},
+   dismissButton={TextButton(onClick={onTabs(allLibraryTabs,setOf("favorites"))}){Text(t("استعادة الافتراضي","Reset"))}})
+ }else if(picker.isNotEmpty()){
   val items=when(picker){"style"->styleNames;"wave"->waveNames;else->listOf("العربية","English")}
   val selected=when(picker){"style"->style;"wave"->wave;else->if(ar)0 else 1}
   AlertDialog(onDismissRequest={picker=""},title={Text(when(picker){"style"->t("تصميم المشغل","Player design");"wave"->t("شكل الموجات","Waveform");else->t("اللغة","Language")},fontWeight=FontWeight.Bold)},
@@ -557,7 +624,7 @@ private val SkyPale=Color(0xFFDDF4FF)
      }
     }
     Spacer(Modifier.height(7.dp))
-    CassetteArtwork(song,ar,Modifier.width(cassetteWidth).height(cassetteHeight))
+    CassetteArtwork(song,ar,playing,Modifier.width(cassetteWidth).height(cassetteHeight))
     Spacer(Modifier.height(spacing+3.dp))
     val eqShape=RoundedCornerShape(18.dp)
     Box(Modifier.width(cassetteWidth-6.dp).height(eqHeight).shadow(7.dp,eqShape).clip(eqShape)
@@ -612,7 +679,21 @@ private val SkyPale=Color(0xFFDDF4FF)
  }
 }
 
-@Composable private fun CassetteArtwork(song:Song?,ar:Boolean,modifier:Modifier){
+@Composable private fun CassetteArtwork(song:Song?,ar:Boolean,playing:Boolean,modifier:Modifier){
+ val bitmap=ImageBitmap.imageResource(R.drawable.cassette_shell)
+ val angle=remember{mutableFloatStateOf(0f)}
+ LaunchedEffect(playing){
+  if(playing){
+   var last=withFrameNanos{it}
+   while(true){
+    val now=withFrameNanos{it}
+    angle.floatValue=(angle.floatValue+(now-last)/1_000_000_000f*105f)%360f
+    last=now
+   }
+  }
+ }
+ // Artwork placement is physical, not mirrored when the app uses Arabic.
+ CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){
  BoxWithConstraints(modifier.shadow(8.dp,RoundedCornerShape(25.dp))){
   val w=maxWidth;val h=maxHeight
   // Album and text are rendered behind the transparent opening of the actual
@@ -630,7 +711,29 @@ private val SkyPale=Color(0xFFDDF4FF)
    val artist=song?.artist?.takeUnless{it.equals("<unknown>",true)||it.equals("Unknown",true)}.orEmpty()
    if(artist.isNotBlank())Text(artist,fontSize=13.sp,fontWeight=FontWeight.Medium,color=Color(0xFF264254),maxLines=1,overflow=TextOverflow.Ellipsis)
   }
-  Image(painterResource(R.drawable.cassette_shell),contentDescription=null,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.FillBounds)
+  Image(bitmap,contentDescription=null,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.FillBounds)
+  Canvas(Modifier.fillMaxSize()){
+   // Rotate actual pixels cropped from the two rendered reel hubs, preserving
+   // the metal casing, outer reel surrounds, tape window and optical depth.
+   val sourceRadius=(bitmap.width*.074f).roundToInt()
+   val radius=size.width*.074f
+   listOf(.2885f,.7105f).forEach{cx->
+    val pivot=Offset(size.width*cx,size.height*.546f)
+    val sourceX=(bitmap.width*cx).roundToInt()
+    val sourceY=(bitmap.height*.546f).roundToInt()
+    val circle=Path().apply{addOval(androidx.compose.ui.geometry.Rect(pivot.x-radius,pivot.y-radius,pivot.x+radius,pivot.y+radius))}
+    clipPath(circle){
+     rotate(angle.floatValue,pivot){
+      drawImage(bitmap,
+       srcOffset=IntOffset(sourceX-sourceRadius,sourceY-sourceRadius),
+       srcSize=IntSize(sourceRadius*2,sourceRadius*2),
+       dstOffset=IntOffset((pivot.x-radius).roundToInt(),(pivot.y-radius).roundToInt()),
+       dstSize=IntSize((radius*2).roundToInt(),(radius*2).roundToInt()))
+     }
+    }
+   }
+  }
+ }
  }
 }
 
