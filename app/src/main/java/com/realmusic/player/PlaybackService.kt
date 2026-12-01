@@ -17,6 +17,7 @@ import androidx.media3.session.MediaSessionService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentSkipListMap
 import kotlin.math.*
@@ -44,6 +45,14 @@ internal object PlayHistory {
   next.forEach{(key,value)->json.put(key,value)}
   context.getSharedPreferences("music",0).edit().putString("play_counts",json.toString()).apply()
  }
+}
+
+// The deadline lives in the playback process, independent of Activity lifetime.
+internal object PlaybackSleepTimer {
+ private val mutable=MutableStateFlow(0L)
+ val deadline=mutable.asStateFlow()
+ fun set(minutes:Int){mutable.value=System.currentTimeMillis()+minutes.coerceIn(1,120)*60000L}
+ fun cancel(){mutable.value=0L}
 }
 
 internal data class AudioFrame(val waveform:ByteArray=ByteArray(0),val bands:FloatArray=FloatArray(20))
@@ -262,6 +271,17 @@ class PlaybackService:MediaSessionService(){
   engine=player
   player.addListener(listener)
   session=MediaSession.Builder(this,player).build()
+  scope.launch{
+   PlaybackSleepTimer.deadline.collectLatest{deadline->
+    if(deadline>0L){
+     delay((deadline-System.currentTimeMillis()).coerceAtLeast(0L))
+     if(PlaybackSleepTimer.deadline.value==deadline){
+      player.pause()
+      PlaybackSleepTimer.cancel()
+     }
+    }
+   }
+  }
   scope.launch{
    while(isActive){
     val current=analysis
