@@ -108,7 +108,11 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
    page=destination
   }
  }
- fun goBack(){navigate(if(page in setOf("privacy","disclaimer","about","developer"))"settings"else "home")}
+ fun goBack(){navigate(when(page){
+  "privacy","disclaimer","about","developer"->"settings"
+  "queue","most_played","recently_added"->"lists"
+  else->"home"
+ })}
  BackHandler(enabled=page!="home"){goBack()}
  // Compose only redraws the player layer while dragging; no delayed tween
  // follows the finger. Animate only the release or back action.
@@ -196,6 +200,14 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  var dialog by remember{mutableStateOf("")}; var name by remember{mutableStateOf("")}; var selected by remember{mutableStateOf<Song?>(null)}
  var visual by remember{mutableStateOf(prefs.getBoolean("live_spectrum_v2",true))}
  val songIndex=remember(songs){songs.associateBy{it.id.toString()}}
+ LaunchedEffect(ctx){PlayHistory.initialize(ctx.applicationContext)}
+ val playCounts by PlayHistory.counts.collectAsState()
+ val mostPlayed=remember(songs,playCounts){
+  songs.filter{(playCounts[it.id.toString()]?:0)>0}.sortedWith(compareByDescending<Song>{playCounts[it.id.toString()]?:0}.thenByDescending{it.dateAdded})
+ }
+ val recentlyAdded=remember(songs){
+  songs.sortedWith(compareByDescending<Song>{it.dateAdded}.thenByDescending{it.id}).take(50)
+ }
  // Only the clock needs polling. A playlist is rebuilt on timeline changes,
  // rather than scanning every local song for every queue entry four times/s.
  LaunchedEffect(player){
@@ -258,11 +270,11 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  val accent=Raspberry;val bg=if(dark)Color(0xFF21191D) else Color(0xFFFAF7F4);val fg=if(dark)Color.White else Color(0xFF211B20)
  MaterialTheme(colorScheme=if(dark)darkColorScheme(primary=accent,background=bg,surface=Color(0xFF302329))else lightColorScheme(primary=accent,background=bg,surface=Color.White)){
  CompositionLocalProvider(LocalLayoutDirection provides if(arabic) LayoutDirection.Rtl else LayoutDirection.Ltr){
- Scaffold(containerColor=if(page=="player"&&style==0)if(dark)Color(0xFF21475D)else Color(0xFFB0E6F7)else bg,topBar={if(page=="settings") SettingsHero(arabic,dark) else if(page!="home"&&page!="player")TopAppBar(title={Text(when(page){"favorites"->tr("المفضلة","Favorites");"search"->tr("بحث","Search");"queue"->tr("قائمة التشغيل الحالية","Current queue");"lists"->tr("قوائمي","My lists");"privacy"->tr("سياسة الخصوصية","Privacy policy");"disclaimer"->tr("إخلاء المسؤولية","Disclaimer");"about"->tr("لمحة عن التطبيق","About the app");"developer"->tr("مطور التطبيق","Developer");else->tr("مكتبتي","Library")},fontWeight=FontWeight.Bold)},navigationIcon={IconButton(onClick={goBack()}){Icon(if(arabic)Icons.Default.ArrowForward else Icons.Default.ArrowBack,tr("رجوع","Back"))}},actions={if(page !in setOf("privacy","disclaimer","about","developer"))IconButton(onClick={page="search"}){Icon(Icons.Default.Search,tr("بحث","Search"))}})},bottomBar={
+ Scaffold(containerColor=if(page=="player"&&style==0)if(dark)Color(0xFF21475D)else Color(0xFFB0E6F7)else bg,topBar={if(page=="settings") SettingsHero(arabic,dark) else if(page!="home"&&page!="player")TopAppBar(title={Text(when(page){"favorites"->tr("المفضلة","Favorites");"search"->tr("بحث","Search");"queue"->tr("قائمة التشغيل الحالية","Current queue");"most_played"->tr("الأكثر تشغيلًا","Most played");"recently_added"->tr("المضاف مؤخرًا","Recently added");"lists"->tr("قوائمي","My lists");"privacy"->tr("سياسة الخصوصية","Privacy policy");"disclaimer"->tr("إخلاء المسؤولية","Disclaimer");"about"->tr("لمحة عن التطبيق","About the app");"developer"->tr("مطور التطبيق","Developer");else->tr("مكتبتي","Library")},fontWeight=FontWeight.Bold)},navigationIcon={IconButton(onClick={goBack()}){Icon(if(arabic)Icons.Default.ArrowForward else Icons.Default.ArrowBack,tr("رجوع","Back"))}},actions={if(page !in setOf("privacy","disclaimer","about","developer"))IconButton(onClick={page="search"}){Icon(Icons.Default.Search,tr("بحث","Search"))}})},bottomBar={
  Column(Modifier.fillMaxWidth().background(bg).navigationBarsPadding()){
   val activeDestination=when{
    page in setOf("privacy","disclaimer","about","developer")->"settings"
-   page=="queue" || (page=="group"&&groupType=="lists")->"lists"
+   page in setOf("queue","most_played","recently_added") || (page=="group"&&groupType=="lists")->"lists"
    page in listOf("songs","album","artist","folder","group","search")->"home"
    else->page
   }
@@ -270,7 +282,14 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  }
  }){pad->
  val modifier=Modifier.padding(pad).fillMaxSize().padding(16.dp)
- @Composable fun Rows(tracks:List<Song>){LazyColumn(Modifier.fillMaxSize()){items(tracks){s->Row(Modifier.fillMaxWidth().clickable{play(s,tracks)}.padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){SongArt(s,48.dp);Column(Modifier.weight(1f).padding(horizontal=12.dp)){Text(s.title,maxLines=1,fontWeight=FontWeight.SemiBold);Text(s.artist+" • "+time(s.duration),fontSize=12.sp,color=fg.copy(alpha=.65f))};TextButton(onClick={favorite(s)}){Text(if(s.id.toString() in fav)"♥" else "♡")};TextButton(onClick={selected=s;dialog="song"}){Text("⋮")}};HorizontalDivider(color=fg.copy(alpha=.08f))}}}
+ @Composable fun Rows(tracks:List<Song>){
+ if(tracks.isEmpty()){
+  Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
+   Text(if(page=="most_played")tr("استمع للأغاني لتظهر هنا","Play some songs to see them here")else tr("لا توجد أغاني في القائمة","No songs in this list"),color=fg.copy(alpha=.65f),fontSize=14.sp)
+  }
+  return
+ }
+ LazyColumn(Modifier.fillMaxSize()){items(tracks){s->Row(Modifier.fillMaxWidth().clickable{play(s,tracks)}.padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){SongArt(s,48.dp);Column(Modifier.weight(1f).padding(horizontal=12.dp)){Text(s.title,maxLines=1,fontWeight=FontWeight.SemiBold);Text(s.artist+" • "+time(s.duration),fontSize=12.sp,color=fg.copy(alpha=.65f))};TextButton(onClick={favorite(s)}){Text(if(s.id.toString() in fav)"♥" else "♡")};TextButton(onClick={selected=s;dialog="song"}){Text("⋮")}};HorizontalDivider(color=fg.copy(alpha=.08f))}}}
  Box(Modifier.fillMaxSize().background(bg)){
  when(if(page=="player")"home"else page){
  "home"->RaspberryHome(songs,current,playing,arabic,dark,Modifier.padding(pad),visibleTabs,libraryTab,fav,librarySort,
@@ -280,14 +299,17 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   scan,
   {g,type->group=g;groupType=type;page="group"})
 
- "songs","favorites","search","queue","group"->Column(modifier){if(page=="search")OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text(tr("ابحث عن أغنية أو فنان","Search songs or artists"))});Rows(when(page){"favorites"->songs.filter{it.id.toString() in fav};"search"->songs.filter{it.title.contains(query,true)||it.artist.contains(query,true)};"queue"->queue;"group"->songs.filter{when(groupType){"album"->it.album==group;"artist"->it.artist==group;"folder"->it.folder==group;else->it.id.toString() in lists[group].orEmpty()}};else->songs})}
- "album","artist","folder","lists"->Column(modifier){
-  if(page=="lists"){
-   ListItem(headlineContent={Text(tr("قائمة التشغيل الحالية","Current queue"),fontWeight=FontWeight.Bold)},supportingContent={Text("${queue.size} "+tr("أغنية","songs"))},leadingContent={Icon(Icons.Default.QueueMusic,null,tint=accent)},trailingContent={Icon(Icons.Default.KeyboardArrowLeft,null)},modifier=Modifier.clickable{page="queue"})
-   HorizontalDivider()
-   Button(onClick={name="";dialog="new"}){Text(tr("إنشاء قائمة","New playlist"))}
-  }
-  val groups=when(page){"album"->songs.map{it.album};"artist"->songs.map{it.artist};"folder"->songs.map{it.folder};else->lists.keys.toList()}.distinct().sorted();LazyColumn{items(groups){g->ListItem(headlineContent={Text(g)},leadingContent={Text("♫",color=accent)},modifier=Modifier.clickable{group=g;groupType=page;page="group"})}}}
+ "songs","favorites","search","queue","most_played","recently_added","group"->Column(modifier){if(page=="search")OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text(tr("ابحث عن أغنية أو فنان","Search songs or artists"))});Rows(when(page){"favorites"->songs.filter{it.id.toString() in fav};"search"->songs.filter{it.title.contains(query,true)||it.artist.contains(query,true)};"queue"->queue;"most_played"->mostPlayed;"recently_added"->recentlyAdded;"group"->songs.filter{when(groupType){"album"->it.album==group;"artist"->it.artist==group;"folder"->it.folder==group;else->it.id.toString() in lists[group].orEmpty()}};else->songs})}
+ "lists"->Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=12.dp),
+  verticalArrangement=Arrangement.spacedBy(13.dp)){
+  SmartPlaylistCard(tr("قائمة التشغيل الحالية","Current queue"),tr("الأغاني الجاهزة للتشغيل","Tracks in your current queue"),queue.size,Icons.Default.QueueMusic,0,dark,arabic){page="queue"}
+  SmartPlaylistCard(tr("الأكثر تشغيلًا","Most played"),tr("أغانيك التي تستمع إليها أكثر","Your most listened-to songs"),mostPlayed.size,Icons.Default.TrendingUp,1,dark,arabic){page="most_played"}
+  SmartPlaylistCard(tr("المضاف مؤخرًا","Recently added"),tr("أحدث الأغاني المضافة لهاتفك","Your latest music additions"),recentlyAdded.size,Icons.Default.Schedule,2,dark,arabic){page="recently_added"}
+ }
+ "album","artist","folder"->Column(modifier){
+  val groups=when(page){"album"->songs.map{it.album};"artist"->songs.map{it.artist};else->songs.map{it.folder}}.distinct().sorted()
+  LazyColumn{items(groups){g->ListItem(headlineContent={Text(g)},leadingContent={Text("♫",color=accent)},modifier=Modifier.clickable{group=g;groupType=page;page="group"})}}
+ }
  "settings"->SettingsPage(Modifier.padding(pad),arabic,dark,style,wave,visual,sleep,playing,tabOrder,hiddenTabs,{order,hidden->updateTabs(order,hidden)},
   {dark=it;prefs.edit().putBoolean("dark",it).apply()},{arabic=it;prefs.edit().putBoolean("ar",it).apply()},
   {style=it;prefs.edit().putInt("style",it).apply()},{wave=it;prefs.edit().putInt("wave",it).apply()},
@@ -325,6 +347,35 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  if(dialog.isNotEmpty())AlertDialog(onDismissRequest={dialog=""},title={Text(when(dialog){"new"->tr("قائمة جديدة","New playlist");"timer"->tr("مؤقت النوم","Sleep timer");"waves"->tr("الموجات الصوتية","Visualizer");else->selected?.title.orEmpty()})},text={Column{when(dialog){"new"->OutlinedTextField(name,{name=it});"waves"->{listOf("Bars","Wave","Ring","Mirror").forEachIndexed{i,label->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(wave==i,{wave=i;prefs.edit().putInt("wave",i).apply()});Text(label)}};TextButton(onClick={visual=true;prefs.edit().putBoolean("live_spectrum_v2",true).apply();dialog=""}){Text(tr("تفعيل الموجات الحقيقية","Enable live audio"))}};"timer"->listOf(0,15,30,60).forEach{m->TextButton(onClick={sleep=if(m==0)0 else System.currentTimeMillis()+m*60000L;dialog=""}){Text(if(m==0)tr("إلغاء المؤقت","Cancel timer")else "$m min")}};else->{selected?.let{s->TextButton(onClick={favorite(s);dialog=""}){Text(if(s.id.toString() in fav)tr("إزالة من المفضلة","Remove from favorites")else tr("إضافة إلى المفضلة","Add to favorites"))}};Text(tr("إضافة إلى قائمة","Add to playlist"));lists.keys.forEach{k->TextButton(onClick={selected?.let{lists=lists+(k to (lists[k].orEmpty()+it.id.toString()).distinct());saveLists()};dialog=""}){Text(k)}}}}}},confirmButton={TextButton(onClick={if(dialog=="new"&&name.isNotBlank()){lists=lists+(name.trim() to lists[name.trim()].orEmpty());saveLists()};dialog=""}){Text(tr("تم","Done"))}})
  }
 }
+@Composable private fun SmartPlaylistCard(title:String,subtitle:String,count:Int,icon:androidx.compose.ui.graphics.vector.ImageVector,variant:Int,dark:Boolean,ar:Boolean,onClick:()->Unit){
+ val shape=RoundedCornerShape(22.dp)
+ val tint=when(variant){0->Color(0xFF159AC5);1->Color(0xFFC42C61);else->Color(0xFF368B98)}
+ val ink=if(dark)Color(0xFFFFF5F0)else Color(0xFF263440)
+ val colors=if(dark)listOf(Color(0xFF3A303B),Color(0xFF28202A))else when(variant){
+  0->listOf(Color(0xFFE0F7FF),Color(0xFFFFFBF3))
+  1->listOf(Color(0xFFFFE3EC),Color(0xFFFFFAF2))
+  else->listOf(Color(0xFFD8F1F0),Color(0xFFFFF8EC))
+ }
+ Row(Modifier.fillMaxWidth().heightIn(min=98.dp).shadow(5.dp,shape).clip(shape)
+  .background(Brush.horizontalGradient(colors)).border(1.dp,Color.White.copy(alpha=if(dark).2f else .95f),shape)
+  .clickable(onClick=onClick).padding(13.dp),verticalAlignment=Alignment.CenterVertically){
+  val iconShape=RoundedCornerShape(16.dp)
+  Box(Modifier.size(58.dp).shadow(4.dp,iconShape).clip(iconShape)
+   .background(Brush.verticalGradient(listOf(lerp(tint,Color.White,.35f),tint)))
+   .border(1.dp,Color.White.copy(alpha=.75f),iconShape),contentAlignment=Alignment.Center){
+   Icon(icon,null,tint=Color.White,modifier=Modifier.size(29.dp))
+  }
+  Column(Modifier.weight(1f).padding(horizontal=12.dp)){
+   Text(title,fontSize=17.sp,fontWeight=FontWeight.ExtraBold,color=ink)
+   Spacer(Modifier.height(4.dp))
+   Text(subtitle,fontSize=12.sp,color=ink.copy(alpha=.7f),maxLines=2,overflow=TextOverflow.Ellipsis)
+   Spacer(Modifier.height(4.dp))
+   Text("$count "+if(ar)"أغنية" else "tracks",fontSize=11.sp,fontWeight=FontWeight.Bold,color=if(dark)Color(0xFFB9E9F9)else tint)
+  }
+  Icon(if(ar)Icons.Default.KeyboardArrowLeft else Icons.Default.KeyboardArrowRight,null,tint=tint,modifier=Modifier.size(25.dp))
+ }
+}
+
 @Composable fun WaveView(samples:ByteArray,mode:Int,color:Color){Canvas(Modifier.fillMaxWidth().height(85.dp).padding(8.dp)){val n=64;val mid=size.height/2;fun amp(i:Int):Float {
  return if(samples.isEmpty()) 0.035f else (abs((samples[i*samples.size/n].toInt() and 255)-128)/128f).coerceAtLeast(.035f)
  }

@@ -20,6 +20,31 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentSkipListMap
 import kotlin.math.*
+import org.json.JSONObject
+
+// Playback history belongs to the service so listens are counted even when
+// the app UI is closed. Counts are local and survive process restarts.
+internal object PlayHistory {
+ private val mutable=MutableStateFlow<Map<String,Int>>(emptyMap())
+ val counts=mutable.asStateFlow()
+ private var loaded=false
+ @Synchronized fun initialize(context:Context){
+  if(loaded)return
+  val prefs=context.getSharedPreferences("music",0)
+  val data=runCatching{JSONObject(prefs.getString("play_counts","{}")?:"{}")}.getOrDefault(JSONObject())
+  mutable.value=data.keys().asSequence().associateWith{data.optInt(it,0).coerceAtLeast(0)}
+  loaded=true
+ }
+ @Synchronized fun record(context:Context,id:String){
+  initialize(context)
+  val previous=mutable.value[id]?:0
+  val next=mutable.value+(id to if(previous==Int.MAX_VALUE)previous else previous+1)
+  mutable.value=next
+  val json=JSONObject()
+  next.forEach{(key,value)->json.put(key,value)}
+  context.getSharedPreferences("music",0).edit().putString("play_counts",json.toString()).apply()
+ }
+}
 
 internal data class AudioFrame(val waveform:ByteArray=ByteArray(0),val bands:FloatArray=FloatArray(20))
 internal object AudioFrames {
@@ -199,6 +224,15 @@ class PlaybackService:MediaSessionService(){
  private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
  private var analysis:TrackAnalysis?=null
  private var analysisJob:Job?=null
+ private var countedMediaId:String?=null
+ private fun countPlayingTrack(){
+  val player=engine?:return
+  val id=player.currentMediaItem?.mediaId?.takeIf{it.isNotBlank()}?:return
+  if(player.isPlaying&&countedMediaId!=id){
+   countedMediaId=id
+   PlayHistory.record(applicationContext,id)
+  }
+ }
  private fun restartAnalysis(){
   analysisJob?.cancel()
   analysis=null
@@ -211,17 +245,18 @@ class PlaybackService:MediaSessionService(){
   analysisJob=scope.launch(Dispatchers.IO){analyseTrack(applicationContext,next)}
  }
  private val listener=object:Player.Listener{
-  override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){restartAnalysis()}
+  override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){countedMediaId=null;countPlayingTrack();restartAnalysis()}
   override fun onPositionDiscontinuity(oldPosition:Player.PositionInfo,newPosition:Player.PositionInfo,reason:Int){
    if(reason==Player.DISCONTINUITY_REASON_SEEK||reason==Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT)restartAnalysis()
   }
   override fun onIsPlayingChanged(isPlaying:Boolean){
-   if(isPlaying){if(analysis==null)restartAnalysis()}
+   if(isPlaying){countPlayingTrack();if(analysis==null)restartAnalysis()}
    else{analysisJob?.cancel();analysis=null;AudioFrames.clear()}
   }
  }
  override fun onCreate(){
   super.onCreate()
+  PlayHistory.initialize(applicationContext)
   // Restore the standard Media3 audio output, without a custom renderer.
   val player=ExoPlayer.Builder(this).build()
   engine=player
