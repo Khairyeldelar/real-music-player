@@ -272,14 +272,6 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  CompositionLocalProvider(LocalLayoutDirection provides if(arabic) LayoutDirection.Rtl else LayoutDirection.Ltr){
  Scaffold(containerColor=if(page=="player"&&style==0)if(dark)Color(0xFF21475D)else Color(0xFFB0E6F7)else bg,topBar={if(page=="settings") SettingsHero(arabic,dark) else if(page!="home"&&page!="player")TopAppBar(title={Text(when(page){"favorites"->tr("المفضلة","Favorites");"search"->tr("بحث","Search");"queue"->tr("قائمة التشغيل الحالية","Current queue");"most_played"->tr("الأكثر تشغيلًا","Most played");"recently_added"->tr("المضاف مؤخرًا","Recently added");"lists"->tr("قوائمي","My lists");"privacy"->tr("سياسة الخصوصية","Privacy policy");"disclaimer"->tr("إخلاء المسؤولية","Disclaimer");"about"->tr("لمحة عن التطبيق","About the app");"developer"->tr("مطور التطبيق","Developer");else->tr("مكتبتي","Library")},fontWeight=FontWeight.Bold)},navigationIcon={IconButton(onClick={goBack()}){Icon(if(arabic)Icons.Default.ArrowForward else Icons.Default.ArrowBack,tr("رجوع","Back"))}},actions={if(page !in setOf("privacy","disclaimer","about","developer"))IconButton(onClick={page="search"}){Icon(Icons.Default.Search,tr("بحث","Search"))}})},bottomBar={
  Column(Modifier.fillMaxWidth().navigationBarsPadding()){
-  // The compact transport is available on every non-player screen once a
-  // track is selected, including when playback is paused.
-  if(page!="player"&&current!=null){
-   CompactMusicTransport(playing,arabic,
-    previous={player?.seekToPreviousMediaItem()},
-    toggle={if(playing)player?.pause()else resumePlayback()},
-    next={player?.seekToNextMediaItem()})
-  }
   val activeDestination=when{
    page in setOf("privacy","disclaimer","about","developer")->"settings"
    page in setOf("queue","most_played","recently_added") || (page=="group"&&groupType=="lists")->"lists"
@@ -332,8 +324,8 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   Box(Modifier.padding(pad).fillMaxSize().then(dismissGesture)){
    Box(Modifier.fillMaxSize().graphicsLayer{
     val collapse=playerDrag.coerceIn(0f,1f)
-    // One direct transform: every pixel of downward motion shrinks the
-    // whole page uniformly, toward the middle of the fixed player button.
+    // Collapse toward the exact center of the floating transport overlay
+    // rather than the fixed navigation button.
     transformOrigin=TransformOrigin(.5f,0f)
     val scale=1f-collapse
     scaleX=scale
@@ -348,6 +340,23 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
    }){
    FloatingPlayer(current,playing,pos,duration,visual,wave,style,dark,arabic,current?.id?.toString()?.let{it in fav}==true,player?.shuffleModeEnabled==true,player?.repeatMode?:0,Modifier.fillMaxSize(),{navigate("home")},{navigate("settings")},{navigate("lists")},{current?.let{favorite(it)}},{if(playing)player?.pause()else if(current!=null)resumePlayback()else if(songs.isNotEmpty())play(songs.first(),songs)else navigate("home")},{player?.seekToPreviousMediaItem()},{player?.seekToNextMediaItem()},{player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled}},{player?.let{it.repeatMode=(it.repeatMode+1)%3}},{player?.seekTo((it*duration).toLong())},{dialog="timer"},{},{navigate("search")},playerDragging||closingPlayerTo!=null||returningPlayer)
    }
+  }
+ }
+ // Draw the mini transport over the actual scrolling page, not inside the
+ // scaffold bottom bar. The dock's measured height never changes on collapse.
+ // During the final portion of the same swipe it grows in at the exact target.
+ if(current!=null&&(page!="player"||playerDragging||closingPlayerTo!=null||returningPlayer)){
+  Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+   .padding(bottom=pad.calculateBottomPadding()).zIndex(2f).graphicsLayer{
+    val reveal=if(page=="player")((playerDrag-.70f)/.30f).coerceIn(0f,1f)else 1f
+    alpha=reveal
+    scaleX=.72f+.28f*reveal
+    scaleY=.72f+.28f*reveal
+   },contentAlignment=Alignment.Center){
+   CompactMusicTransport(playing,arabic,
+    previous={player?.seekToPreviousMediaItem()},
+    toggle={if(playing)player?.pause()else resumePlayback()},
+    next={player?.seekToNextMediaItem()})
   }
  }
  }
@@ -619,7 +628,7 @@ private object LocalCoverCache{
 }
 
 // Final compact design: old blue/rose S-seam, only three transport controls.
-// The reserved 54dp region keeps the library clear of the moving waveform.
+// The 54dp transparent overlay draws only its capsule and audio ribbons.
 @Composable private fun CompactMusicTransport(playing:Boolean,ar:Boolean,previous:()->Unit,toggle:()->Unit,next:()->Unit){
  fun t(a:String,b:String)=if(ar)a else b
  BoxWithConstraints(Modifier.fillMaxWidth().height(54.dp),contentAlignment=Alignment.Center){
