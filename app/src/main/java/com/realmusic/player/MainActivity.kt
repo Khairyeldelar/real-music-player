@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.animation.core.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Size
@@ -22,6 +23,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.Dispatchers
@@ -84,7 +87,41 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  fun tr(a:String,b:String)=if(arabic)a else b
  var style by remember{mutableIntStateOf(prefs.getInt("style",0))}; var wave by remember{mutableIntStateOf(prefs.getInt("wave",0))}
  var page by remember{mutableStateOf("home")}; var query by remember{mutableStateOf("")}; var group by remember{mutableStateOf("")}; var groupType by remember{mutableStateOf("")}
- BackHandler(enabled=page!="home"){page="home"}
+ var closingPlayerTo by remember{mutableStateOf<String?>(null)}
+ var playerDrag by remember{mutableFloatStateOf(0f)}
+ val dragDistance=with(LocalDensity.current){240.dp.toPx()}
+ fun navigate(destination:String){
+  if(closingPlayerTo!=null)return
+  if(page=="player"){
+   closingPlayerTo=if(destination=="player")"home"else destination
+  }else{
+   playerDrag=0f
+   page=destination
+  }
+ }
+ BackHandler(enabled=page!="home"){navigate("home")}
+ LaunchedEffect(closingPlayerTo){
+  val target=closingPlayerTo
+  if(target!=null){
+   delay(390)
+   page=target
+   playerDrag=0f
+   closingPlayerTo=null
+  }
+ }
+ val dismissGesture=Modifier.pointerInput(page,dragDistance){
+  if(page=="player")detectVerticalDragGestures(
+   onDragStart={playerDrag=0f},
+   onVerticalDrag={change,amount->
+    if(closingPlayerTo==null){
+     playerDrag=(playerDrag+amount/dragDistance).coerceIn(0f,.75f)
+     change.consume()
+    }
+   },
+   onDragEnd={if(playerDrag>.26f)navigate("home")else playerDrag=0f},
+   onDragCancel={if(closingPlayerTo==null)playerDrag=0f}
+  )
+ }
  var tabOrder by remember{mutableStateOf((prefs.getString("library_tabs_order","")!!.split(",").filter{it in allLibraryTabs}+allLibraryTabs).distinct())}
  var hiddenTabs by remember{mutableStateOf(prefs.getStringSet("library_tabs_hidden",setOf("favorites"))!!.toSet().filter{it in allLibraryTabs}.toSet().let{if(it.size==allLibraryTabs.size)it-"songs"else it})}
  val visibleTabs=tabOrder.filterNot{it in hiddenTabs}
@@ -133,6 +170,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  }
  DisposableEffect(player,arabic){
   val listener=object:Player.Listener{
+   override fun onIsPlayingChanged(isPlaying:Boolean){playing=isPlaying}
    override fun onPlayerError(error:PlaybackException){
     android.util.Log.e("RealMusicPlayer","Playback failed",error)
     android.widget.Toast.makeText(ctx,tr("تعذر تشغيل الملف، اضغط تشغيل للمحاولة مرة أخرى","Could not play this file. Tap play to retry")+" ("+error.errorCodeName+")",android.widget.Toast.LENGTH_LONG).show()
@@ -147,22 +185,18 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  CompositionLocalProvider(LocalLayoutDirection provides if(arabic) LayoutDirection.Rtl else LayoutDirection.Ltr){
  Scaffold(containerColor=if(page=="player"&&style==0)if(dark)Color(0xFF21475D)else Color(0xFFB0E6F7)else bg,topBar={if(page=="settings") SettingsHero(arabic,dark) else if(page!="home"&&page!="player")TopAppBar(title={Text(if(page=="home")"Real Music Player" else when(page){"player"->tr("المشغل","Now playing");"settings"->tr("الإعدادات","Settings");"favorites"->tr("المفضلة","Favorites");"search"->tr("بحث","Search");"queue"->tr("قائمة الانتظار","Queue");else->tr("مكتبتي","Library")},fontWeight=FontWeight.Bold)},navigationIcon={if(page!="home")TextButton(onClick={page="home"}){Text("‹",fontSize=28.sp)}},actions={TextButton(onClick={page="search"}){Text("⌕",fontSize=25.sp)}})},bottomBar={
  Column(Modifier.fillMaxWidth().background(bg).navigationBarsPadding()){
-  val miniSong=current ?: songs.firstOrNull()
-  if(page!="player"&&miniSong!=null) RaspberryMini(miniSong,playing,if(visual&&playing)audioFrame.bands else FloatArray(0),
-   {player?.seekToPreviousMediaItem()},
-   {if(current==null){val returnPage=page;play(miniSong,songs);page=returnPage}else if(playing)player?.pause()else resumePlayback()},
-   {player?.seekToNextMediaItem()},{page="player"},arabic)
   val activeDestination=when{
    page=="queue" || (page=="group"&&groupType=="lists")->"lists"
    page in listOf("songs","album","artist","folder","group","search")->"home"
    else->page
   }
-  Design7Navigation(activeDestination,arabic,dark,playing){destination->page=destination}
+  Design7Navigation(activeDestination,arabic,dark,playing){destination->navigate(destination)}
  }
  }){pad->
  val modifier=Modifier.padding(pad).fillMaxSize().padding(16.dp)
  @Composable fun Rows(tracks:List<Song>){LazyColumn(Modifier.fillMaxSize()){items(tracks){s->Row(Modifier.fillMaxWidth().clickable{play(s,tracks)}.padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){SongArt(s,48.dp);Column(Modifier.weight(1f).padding(horizontal=12.dp)){Text(s.title,maxLines=1,fontWeight=FontWeight.SemiBold);Text(s.artist+" • "+time(s.duration),fontSize=12.sp,color=fg.copy(alpha=.65f))};TextButton(onClick={favorite(s)}){Text(if(s.id.toString() in fav)"♥" else "♡")};TextButton(onClick={selected=s;dialog="song"}){Text("⋮")}};HorizontalDivider(color=fg.copy(alpha=.08f))}}}
- when(page){
+ Box(Modifier.fillMaxSize().background(bg)){
+ when(if(page=="player")"home"else page){
  "home"->RaspberryHome(songs,current,playing,arabic,dark,Modifier.padding(pad),visibleTabs,libraryTab,fav,librarySort,
   {libraryTab=it},{librarySort=it;prefs.edit().putInt("library_sort",it).apply()},
   {s,tracks->if(current?.id==s.id) page="player" else {play(s,tracks);page="home"}},
@@ -178,11 +212,25 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
    Button(onClick={name="";dialog="new"}){Text(tr("إنشاء قائمة","New playlist"))}
   }
   val groups=when(page){"album"->songs.map{it.album};"artist"->songs.map{it.artist};"folder"->songs.map{it.folder};else->lists.keys.toList()}.distinct().sorted();LazyColumn{items(groups){g->ListItem(headlineContent={Text(g)},leadingContent={Text("♫",color=accent)},modifier=Modifier.clickable{group=g;groupType=page;page="group"})}}}
- "player"->FloatingPlayer(current,playing,pos,duration,samples,wave,style,dark,arabic,current?.id?.toString()?.let{it in fav}==true,player?.shuffleModeEnabled==true,player?.repeatMode?:0,Modifier.padding(pad),{page="home"},{page="settings"},{page="queue"},{current?.let{favorite(it)}},{if(playing)player?.pause()else if(current!=null)resumePlayback()else if(songs.isNotEmpty())play(songs.first(),songs)else page="songs"},{player?.seekToPreviousMediaItem()},{player?.seekToNextMediaItem()},{player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled}},{player?.let{it.repeatMode=(it.repeatMode+1)%3}},{player?.seekTo((it*duration).toLong())},{dialog="timer"},{dialog="waves"},{page="search"})
  "settings"->SettingsPage(Modifier.padding(pad),arabic,dark,style,wave,visual,sleep,if(visual&&playing)audioFrame.bands else FloatArray(0),tabOrder,hiddenTabs,{order,hidden->updateTabs(order,hidden)},
   {dark=it;prefs.edit().putBoolean("dark",it).apply()},{arabic=it;prefs.edit().putBoolean("ar",it).apply()},
   {style=it;prefs.edit().putInt("style",it).apply()},{wave=it;prefs.edit().putInt("wave",it).apply()},
   {visual=it;prefs.edit().putBoolean("live_spectrum_v2",it).apply()},scan,{dialog="timer"})
+ }
+ if(page=="player"){
+  val collapse by animateFloatAsState(if(closingPlayerTo!=null)1f else playerDrag,animationSpec=tween(if(closingPlayerTo!=null)360 else 100,easing=FastOutSlowInEasing),label="player-to-dock")
+  val lift=with(LocalDensity.current){45.dp.toPx()}
+  Box(Modifier.padding(pad).fillMaxSize().graphicsLayer{
+   transformOrigin=TransformOrigin(.5f,1f)
+   scaleX=1f-.86f*collapse
+   scaleY=1f-.91f*collapse
+   translationY=lift*collapse
+   alpha=if(collapse<.65f)1f else (1f-collapse)/.35f
+   clip=true
+  }){
+   FloatingPlayer(current,playing,pos,duration,samples,wave,style,dark,arabic,current?.id?.toString()?.let{it in fav}==true,player?.shuffleModeEnabled==true,player?.repeatMode?:0,Modifier.fillMaxSize(),{navigate("home")},{navigate("settings")},{navigate("lists")},{current?.let{favorite(it)}},{if(playing)player?.pause()else if(current!=null)resumePlayback()else if(songs.isNotEmpty())play(songs.first(),songs)else navigate("home")},{player?.seekToPreviousMediaItem()},{player?.seekToNextMediaItem()},{player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled}},{player?.let{it.repeatMode=(it.repeatMode+1)%3}},{player?.seekTo((it*duration).toLong())},{dialog="timer"},{dialog="waves"},{navigate("search")},dismissGesture)
+  }
+ }
  }
  }
  }
@@ -352,8 +400,10 @@ private val Peach=Color(0xFFFFB49B)
    keys.forEachIndexed{i,key->
     val isActive=active==key
     if(key=="player"){
-     BoxWithConstraints(Modifier.weight(1.16f).height(78.dp),contentAlignment=Alignment.Center){
-      Box(Modifier.size(minOf(maxWidth,78.dp)).shadow(6.dp,CircleShape).clip(CircleShape)
+     BoxWithConstraints(Modifier.weight(1.32f).height(78.dp),contentAlignment=Alignment.Center){
+      val buttonSize=minOf(maxWidth-11.dp,68.dp)
+      if(playing)PlayerWaveHalo(buttonSize,Modifier.size(minOf(maxWidth,78.dp)))
+      Box(Modifier.size(buttonSize).shadow(6.dp,CircleShape).clip(CircleShape)
        .background(Brush.verticalGradient(listOf(Color(0xFFF04D82),Color(0xFFC51B53),Color(0xFF94163F))))
        .border(if(isActive||playing)2.dp else 1.2.dp,if(isActive||playing)Color(0xFFD7FBFF)else Color(0xFFFFC1D4),CircleShape)
        .clickable{onNavigate(key)},contentAlignment=Alignment.Center){
@@ -380,54 +430,33 @@ private val Peach=Color(0xFFFFB49B)
  }
 }
 
-@Composable private fun RaspberryMini(
- song:Song,playing:Boolean,bands:FloatArray,
- previous:()->Unit,toggle:()->Unit,next:()->Unit,open:()->Unit,ar:Boolean
-){
- fun t(a:String,b:String)=if(ar)a else b
- val capsule=RoundedCornerShape(27.dp)
- Box(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=5.dp).height(66.dp)
-  .shadow(5.dp,capsule).clip(capsule).clickable(onClick=open)){
-  Canvas(Modifier.fillMaxSize()){
-   val w=size.width;val h=size.height
-   drawRect(Brush.verticalGradient(listOf(Color(0xFFFFF3F6),Color(0xFFFFDAE7),Color(0xFFF3B9CD))))
-   // A flowing seam joins the sky-blue controls to the rose song information.
-   val blue=Path().apply{
-    moveTo(0f,0f);lineTo(w*.61f,0f)
-    cubicTo(w*.50f,h*.03f,w*.48f,h*.53f,w*.43f,h*.76f)
-    cubicTo(w*.39f,h*.98f,w*.33f,h,w*.28f,h)
-    lineTo(0f,h);close()
+// Design 4: two fluid light trails follow the actual spectrum around the
+// player destination. The entire animation leaves composition when paused.
+@Composable private fun PlayerWaveHalo(buttonSize:Dp,modifier:Modifier){
+ val frame by AudioFrames.frames.collectAsState()
+ val phase by rememberInfiniteTransition(label="dock-wave").animateFloat(0f,(2*PI).toFloat(),
+  infiniteRepeatable(tween(1800,easing=LinearEasing),RepeatMode.Restart),label="wave-phase")
+ val energy by animateFloatAsState(frame.bands.average().toFloat().let{if(it.isFinite())it.coerceIn(0f,1f)else 0f},
+  animationSpec=tween(85),label="wave-energy")
+ Canvas(modifier){
+  val outer=minOf(size.width,size.height)/2f
+  val base=buttonSize.toPx()/2f+2.dp.toPx()
+  val amplitude=minOf(3.3.dp.toPx(),(outer-base-1.dp.toPx()).coerceAtLeast(.5f))
+  fun outline(index:Int):Path=Path().apply{
+   for(i in 0..96){
+    val a=(i/96f*2*PI).toFloat()
+    val band=frame.bands.getOrElse((i%96)*frame.bands.size/96){0f}.coerceIn(0f,1f)
+    val pulse=(sin(a*3f+phase+index*1.8f)*.55f+sin(a*5f-phase*2f+index)*.24f+band*.45f)
+    val radius=base+amplitude*(.50f+pulse*(.35f+energy*.55f))+(index*.8f).dp.toPx()
+    val x=center.x+cos(a)*radius;val y=center.y+sin(a)*radius
+    if(i==0)moveTo(x,y)else lineTo(x,y)
    }
-   drawPath(blue,Brush.verticalGradient(listOf(Color(0xFFE4F9FF),Color(0xFFB2E5FA),Color(0xFF78C7E8))))
-   val seam=Path().apply{
-    moveTo(w*.61f,0f);cubicTo(w*.50f,h*.03f,w*.48f,h*.53f,w*.43f,h*.76f)
-    cubicTo(w*.39f,h*.98f,w*.33f,h,w*.28f,h)
-   }
-   drawPath(seam,Color.White.copy(alpha=.85f),style=androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+   close()
   }
-  CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){
-   Row(Modifier.fillMaxSize().border(1.dp,Color.White.copy(alpha=.9f),capsule).padding(horizontal=5.dp),
-    verticalAlignment=Alignment.CenterVertically){
-    Box(Modifier.size(33.dp).clip(CircleShape).clickable(onClick=previous),contentAlignment=Alignment.Center){
-     Icon(Icons.Default.SkipPrevious,t("الأغنية السابقة","Previous track"),tint=Color(0xFF155D85),modifier=Modifier.size(23.dp))
-    }
-    Box(Modifier.size(43.dp).shadow(4.dp,CircleShape).clip(CircleShape)
-     .background(Brush.verticalGradient(listOf(Color(0xFFC4F3FF),Color(0xFF55C6EC),Color(0xFF168DBA))))
-     .border(1.3.dp,Color(0xFFE7FCFF),CircleShape).clickable(onClick=toggle),contentAlignment=Alignment.Center){
-     Icon(if(playing)Icons.Default.Pause else Icons.Default.PlayArrow,t("تشغيل أو إيقاف","Play or pause"),tint=Color.White,modifier=Modifier.size(25.dp))
-    }
-    Box(Modifier.size(33.dp).clip(CircleShape).clickable(onClick=next),contentAlignment=Alignment.Center){
-     Icon(Icons.Default.SkipNext,t("الأغنية التالية","Next track"),tint=Color(0xFF155D85),modifier=Modifier.size(23.dp))
-    }
-    MiniSpectrum(bands,Modifier.width(43.dp).height(28.dp).clickable(onClick=open))
-    CompositionLocalProvider(LocalLayoutDirection provides if(ar)LayoutDirection.Rtl else LayoutDirection.Ltr){
-     Column(Modifier.weight(1f).padding(horizontal=6.dp).clickable(onClick=open),horizontalAlignment=Alignment.Start){
-      Text(song.title,fontSize=12.sp,fontWeight=FontWeight.ExtraBold,color=Color(0xFF432330),maxLines=1,overflow=TextOverflow.Ellipsis)
-      Text(song.artist.takeUnless{it.equals("<unknown>",true)||it.equals("Unknown",true)}.orEmpty(),fontSize=10.sp,color=Color(0xFF765661),maxLines=1,overflow=TextOverflow.Ellipsis)
-     }
-    }
-    Box(Modifier.padding(end=5.dp).shadow(3.dp,RoundedCornerShape(11.dp)).clickable(onClick=open)){SongArt(song,48.dp)}
-   }
+  listOf(Color(0xFF44DDFB),Color(0xFFFFF5D9)).forEachIndexed{index,tint->
+   val path=outline(index)
+   drawPath(path,tint.copy(alpha=.24f),style=androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx()))
+   drawPath(path,tint,style=androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
   }
  }
 }
@@ -593,21 +622,6 @@ private val Peach=Color(0xFFFFB49B)
  HorizontalDivider(Modifier.padding(horizontal=9.dp),color=if(dark)Color.White.copy(alpha=.08f)else Color(0xFFEADFD9))
 }
 
-@Composable private fun MiniSpectrum(bands:FloatArray,modifier:Modifier){
- Canvas(modifier){
-  val n=7;val step=size.width/n;val width=step*.67f
-  for(i in 0 until n){
-   val start=i*bands.size/n;val end=(i+1)*bands.size/n
-   var level=0f
-   for(j in start until end)level=max(level,bands[j])
-   val height=(size.height*level).coerceIn(3.dp.toPx(),size.height)
-   val x=i*step+(step-width)/2;val y=size.height-height
-   val color=lerp(Color(0xFFE872AD),Color(0xFF299FCC),i.toFloat()/(n-1))
-   drawRoundRect(Brush.verticalGradient(listOf(lerp(color,Color.White,.38f),color),y,size.height),
-    Offset(x,y),Size(width,height),CornerRadius(2.dp.toPx()))
-  }
- }
-}
 @Composable private fun OrangeHome(songs:List<Song>,lists:List<String>,ar:Boolean,dark:Boolean,nav:(String)->Unit,play:(Song)->Unit,newList:()->Unit,openList:(String)->Unit,scan:()->Unit){
  fun t(a:String,b:String)=if(ar)a else b
  val panel=if(dark)Color(0xFF302329)else Color(0xFFFFFAF8)
@@ -639,7 +653,7 @@ private val SkyPale=Color(0xFFDDF4FF)
  song:Song?,playing:Boolean,pos:Long,duration:Long,samples:ByteArray,wave:Int,dark:Boolean,ar:Boolean,
  favorite:Boolean,shuffle:Boolean,repeat:Int,modifier:Modifier,back:()->Unit,settings:()->Unit,
  queue:()->Unit,fav:()->Unit,toggle:()->Unit,prev:()->Unit,next:()->Unit,shuffleAction:()->Unit,
- repeatAction:()->Unit,seek:(Float)->Unit,timer:()->Unit,waves:()->Unit,search:()->Unit
+ repeatAction:()->Unit,seek:(Float)->Unit,timer:()->Unit,waves:()->Unit,search:()->Unit,dismissGesture:Modifier
 ){
  fun t(a:String,b:String)=if(ar)a else b
  val ink=if(dark)Color(0xFFFFF4EF)else Color(0xFF10283C)
@@ -657,7 +671,7 @@ private val SkyPale=Color(0xFFDDF4FF)
   val trayMin=(minBody-77.dp-cassetteHeight-eqHeight-spacing*2).coerceAtLeast(0.dp)
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min=minBody),
    horizontalAlignment=Alignment.CenterHorizontally){
-   Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(topColors)).padding(bottom=spacing),
+   Column(Modifier.fillMaxWidth().then(dismissGesture).background(Brush.verticalGradient(topColors)).padding(bottom=spacing),
     horizontalAlignment=Alignment.CenterHorizontally){
    // More is now accessed from the persistent bottom navigation dock.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){
@@ -825,6 +839,37 @@ private val Design13RailShape=object:Shape{
   }
   Image(bitmap,contentDescription=null,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.FillBounds)
   Canvas(Modifier.fillMaxSize()){
+   // The dark tape packs share their respective reel's rotation. Preserve the
+   // photographed window and animate the tape texture only inside its openings.
+   val tapePhase=angle.floatValue*PI.toFloat()/180f
+   val leftTape=Path().apply{
+    moveTo(size.width*.357f,size.height*.471f);lineTo(size.width*.440f,size.height*.471f)
+    cubicTo(size.width*.454f,size.height*.514f,size.width*.455f,size.height*.580f,size.width*.443f,size.height*.624f)
+    lineTo(size.width*.357f,size.height*.624f)
+    cubicTo(size.width*.378f,size.height*.574f,size.width*.378f,size.height*.518f,size.width*.357f,size.height*.471f);close()
+   }
+   val rightTape=Path().apply{
+    moveTo(size.width*.557f,size.height*.471f);lineTo(size.width*.642f,size.height*.471f)
+    cubicTo(size.width*.621f,size.height*.518f,size.width*.621f,size.height*.574f,size.width*.642f,size.height*.624f)
+    lineTo(size.width*.557f,size.height*.624f)
+    cubicTo(size.width*.541f,size.height*.580f,size.width*.541f,size.height*.514f,size.width*.557f,size.height*.471f);close()
+   }
+   listOf(leftTape to .2885f,rightTape to .7105f).forEach{(mask,cx)->
+    val pivot=Offset(size.width*cx,size.height*.546f)
+    clipPath(mask){
+     // Radial tonal variations travel over the actual dark winding texture as
+     // the tape passes the stationary window. Both stop at the last phase.
+     for(i in 0 until 14){
+      val a=tapePhase+i*(2*PI/14).toFloat()
+      val direction=Offset(cos(a),sin(a))
+      val start=pivot+direction*(size.width*.068f)
+      val end=pivot+direction*(size.width*.177f)
+      drawLine(Color(0xFF130E0C).copy(alpha=.34f),start,end,strokeWidth=size.width*.007f,cap=StrokeCap.Round)
+      val highlight=Offset(-sin(a),cos(a))*(size.width*.004f)
+      drawLine(Color(0xFFA58A6D).copy(alpha=.28f),start+highlight,end+highlight,strokeWidth=size.width*.003f,cap=StrokeCap.Round)
+     }
+    }
+   }
    // Rotate actual pixels cropped from the two rendered reel hubs, preserving
    // the metal casing, outer reel surrounds, tape window and optical depth.
    val sourceRadius=(bitmap.width*.074f).roundToInt()
@@ -1047,9 +1092,9 @@ private fun cassetteAlbumWave(w:Float,h:Float)=Path().apply{
  }
 }
 
-@Composable private fun FloatingPlayer(song:Song?,playing:Boolean,pos:Long,duration:Long,samples:ByteArray,wave:Int,style:Int,dark:Boolean,ar:Boolean,favorite:Boolean,shuffle:Boolean,repeat:Int,modifier:Modifier,back:()->Unit,settings:()->Unit,queue:()->Unit,fav:()->Unit,toggle:()->Unit,prev:()->Unit,next:()->Unit,shuffleAction:()->Unit,repeatAction:()->Unit,seek:(Float)->Unit,timer:()->Unit,waves:()->Unit,search:()->Unit){
+@Composable private fun FloatingPlayer(song:Song?,playing:Boolean,pos:Long,duration:Long,samples:ByteArray,wave:Int,style:Int,dark:Boolean,ar:Boolean,favorite:Boolean,shuffle:Boolean,repeat:Int,modifier:Modifier,back:()->Unit,settings:()->Unit,queue:()->Unit,fav:()->Unit,toggle:()->Unit,prev:()->Unit,next:()->Unit,shuffleAction:()->Unit,repeatAction:()->Unit,seek:(Float)->Unit,timer:()->Unit,waves:()->Unit,search:()->Unit,dismissGesture:Modifier){
  if(style==0){
-  CassettePlayer(song,playing,pos,duration,samples,wave,dark,ar,favorite,shuffle,repeat,modifier,back,settings,queue,fav,toggle,prev,next,shuffleAction,repeatAction,seek,timer,waves,search)
+  CassettePlayer(song,playing,pos,duration,samples,wave,dark,ar,favorite,shuffle,repeat,modifier,back,settings,queue,fav,toggle,prev,next,shuffleAction,repeatAction,seek,timer,waves,search,dismissGesture)
   return
  }
  fun t(a:String,b:String)=if(ar)a else b
@@ -1060,7 +1105,7 @@ private fun cassetteAlbumWave(w:Float,h:Float)=Path().apply{
  val float by motion.animateFloat(-5f,5f,infiniteRepeatable(tween(1800,easing=FastOutSlowInEasing),RepeatMode.Reverse),label="float")
  Column(modifier.fillMaxSize().background(Brush.verticalGradient(bg)).verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally){
  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=back){Icon(Icons.Default.KeyboardArrowDown,t("رجوع","Back"),tint=ink)};Text(t("المشغل","Now playing"),Modifier.weight(1f),fontWeight=FontWeight.SemiBold,textAlign=androidx.compose.ui.text.style.TextAlign.Center,color=ink);Spacer(Modifier.width(48.dp))}
- Box(Modifier.fillMaxWidth().height(282.dp),contentAlignment=Alignment.Center){
+ Box(Modifier.fillMaxWidth().height(282.dp).then(dismissGesture),contentAlignment=Alignment.Center){
  Canvas(Modifier.fillMaxSize()){val path=Path();path.moveTo(0f,size.height*.43f);path.cubicTo(size.width*.25f,size.height*.12f,size.width*.70f,size.height*.82f,size.width,size.height*.38f);path.lineTo(size.width,size.height*.63f);path.cubicTo(size.width*.65f,size.height*.95f,size.width*.25f,size.height*.25f,0f,size.height*.67f);path.close();drawPath(path,Brush.horizontalGradient(listOf(Pink.copy(alpha=.24f),Peach.copy(alpha=.12f),Orange.copy(alpha=.24f))))}
  Box(Modifier.align(Alignment.BottomCenter).padding(bottom=17.dp).width(158.dp).height(17.dp).background(Brush.radialGradient(listOf(Pink.copy(alpha=.28f),Color.Transparent)),CircleShape))
  val shape=if(style==1||style==3)CircleShape else RoundedCornerShape(40.dp)
