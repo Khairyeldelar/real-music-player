@@ -68,17 +68,17 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
 @Composable fun MusicApp(songs:List<Song>,player:MediaController?,scan:()->Unit){
  val ctx=LocalContext.current; val prefs=remember{ctx.getSharedPreferences("music",0)}
  var dark by remember{mutableStateOf(prefs.getBoolean("dark",false))}; var arabic by remember{mutableStateOf(prefs.getBoolean("ar",true))}
- LaunchedEffect(dark){
+ fun tr(a:String,b:String)=if(arabic)a else b
+ var style by remember{mutableIntStateOf(prefs.getInt("style",0))}; var wave by remember{mutableIntStateOf(prefs.getInt("wave",0))}
+ var page by remember{mutableStateOf("home")}; var query by remember{mutableStateOf("")}; var group by remember{mutableStateOf("")}; var groupType by remember{mutableStateOf("")}
+ LaunchedEffect(dark,page){
   (ctx as? android.app.Activity)?.window?.let{window->
    androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).apply{
-    isAppearanceLightStatusBars=!dark
+    isAppearanceLightStatusBars=!dark&&page!="settings"
     isAppearanceLightNavigationBars=!dark
    }
   }
  }
- fun tr(a:String,b:String)=if(arabic)a else b
- var style by remember{mutableIntStateOf(prefs.getInt("style",0))}; var wave by remember{mutableIntStateOf(prefs.getInt("wave",0))}
- var page by remember{mutableStateOf("home")}; var query by remember{mutableStateOf("")}; var group by remember{mutableStateOf("")}; var groupType by remember{mutableStateOf("")}
  var fav by remember{mutableStateOf(prefs.getStringSet("fav",emptySet())!!.toSet())}
  var lists by remember{mutableStateOf(runCatching{val j=JSONObject(prefs.getString("lists","{}")!!);j.keys().asSequence().associateWith{k->val a=j.getJSONArray(k);(0 until a.length()).map{a.getString(it)} }}.getOrDefault(emptyMap()))}
  fun saveLists(){val j=JSONObject();lists.forEach{(k,v)->j.put(k,JSONArray(v))};prefs.edit().putString("lists",j.toString()).apply()}
@@ -92,7 +92,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  val accent=Raspberry;val bg=if(dark)Color(0xFF21191D) else Color(0xFFFAF7F4);val fg=if(dark)Color.White else Color(0xFF211B20)
  MaterialTheme(colorScheme=if(dark)darkColorScheme(primary=accent,background=bg,surface=Color(0xFF302329))else lightColorScheme(primary=accent,background=bg,surface=Color.White)){
  CompositionLocalProvider(LocalLayoutDirection provides if(arabic) LayoutDirection.Rtl else LayoutDirection.Ltr){
- Scaffold(containerColor=bg,topBar={if(page!="home"&&page!="player")TopAppBar(title={Text(if(page=="home")"Real Music Player" else when(page){"player"->tr("المشغل","Now playing");"settings"->tr("الإعدادات","Settings");"favorites"->tr("المفضلة","Favorites");"search"->tr("بحث","Search");"queue"->tr("قائمة الانتظار","Queue");else->tr("مكتبتي","Library")},fontWeight=FontWeight.Bold)},navigationIcon={if(page!="home")TextButton(onClick={page="home"}){Text("‹",fontSize=28.sp)}},actions={TextButton(onClick={page="search"}){Text("⌕",fontSize=25.sp)}})},bottomBar={
+ Scaffold(containerColor=bg,topBar={if(page=="settings") SettingsHero(arabic,dark) else if(page!="home"&&page!="player")TopAppBar(title={Text(if(page=="home")"Real Music Player" else when(page){"player"->tr("المشغل","Now playing");"settings"->tr("الإعدادات","Settings");"favorites"->tr("المفضلة","Favorites");"search"->tr("بحث","Search");"queue"->tr("قائمة الانتظار","Queue");else->tr("مكتبتي","Library")},fontWeight=FontWeight.Bold)},navigationIcon={if(page!="home")TextButton(onClick={page="home"}){Text("‹",fontSize=28.sp)}},actions={TextButton(onClick={page="search"}){Text("⌕",fontSize=25.sp)}})},bottomBar={
  if(page!="player") Column(Modifier.background(bg).navigationBarsPadding()){
   val miniSong=current ?: songs.firstOrNull()
   if(miniSong!=null) RaspberryMini(miniSong,playing,if(visual&&playing)audioFrame.bands else FloatArray(0),
@@ -124,7 +124,10 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  "songs","favorites","search","queue","group"->Column(modifier){if(page=="search")OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text(tr("ابحث عن أغنية أو فنان","Search songs or artists"))});Rows(when(page){"favorites"->songs.filter{it.id.toString() in fav};"search"->songs.filter{it.title.contains(query,true)||it.artist.contains(query,true)};"queue"->queue;"group"->songs.filter{when(groupType){"album"->it.album==group;"artist"->it.artist==group;"folder"->it.folder==group;else->it.id.toString() in lists[group].orEmpty()}};else->songs})}
  "album","artist","folder","lists"->Column(modifier){if(page=="lists")Button(onClick={name="";dialog="new"}){Text(tr("إنشاء قائمة","New playlist"))};val groups=when(page){"album"->songs.map{it.album};"artist"->songs.map{it.artist};"folder"->songs.map{it.folder};else->lists.keys.toList()}.distinct().sorted();LazyColumn{items(groups){g->ListItem(headlineContent={Text(g)},leadingContent={Text("♫",color=accent)},modifier=Modifier.clickable{group=g;groupType=page;page="group"})}}}
  "player"->FloatingPlayer(current,playing,pos,duration,samples,wave,style,dark,arabic,current?.id?.toString()?.let{it in fav}==true,player?.shuffleModeEnabled==true,player?.repeatMode?:0,Modifier.padding(pad),{page="home"},{page="settings"},{page="queue"},{current?.let{favorite(it)}},{if(playing)player?.pause()else if(current!=null)player?.play()else page="songs"},{player?.seekToPreviousMediaItem()},{player?.seekToNextMediaItem()},{player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled}},{player?.let{it.repeatMode=(it.repeatMode+1)%3}},{player?.seekTo((it*duration).toLong())},{dialog="timer"},{dialog="waves"})
- "settings"->Column(modifier.verticalScroll(rememberScrollState())){Text(tr("المظهر","Appearance"),fontWeight=FontWeight.Bold);ListItem(headlineContent={Text(tr("الوضع الداكن","Dark mode"))},trailingContent={Switch(dark,{dark=it;prefs.edit().putBoolean("dark",it).apply()})});ListItem(headlineContent={Text("العربية / English")},trailingContent={Switch(arabic,{arabic=it;prefs.edit().putBoolean("ar",it).apply()})});Text(tr("تصميم المشغل","Player design"));listOf("Sky 3D","Circle","Retro","Vinyl").forEachIndexed{i,l->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(style==i,{style=i;prefs.edit().putInt("style",i).apply()});Text(l,color=accents[i])}};Text(tr("الموجات الصوتية","Waveform style"));listOf("Bars","Wave","Ring","Mirror").forEachIndexed{i,l->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(wave==i,{wave=i;prefs.edit().putInt("wave",i).apply()});Text(l)}};ListItem(headlineContent={Text(tr("الموجات الصوتية الحية","Live visualizer"))},trailingContent={Switch(visual,{visual=it;prefs.edit().putBoolean("live_spectrum_v2",it).apply()})});Button(onClick=scan){Text(tr("إعادة فحص الملفات","Rescan files"))};TextButton(onClick={dialog="timer"}){Text(tr("مؤقت النوم","Sleep timer"))}}
+ "settings"->SettingsPage(Modifier.padding(pad),arabic,dark,style,wave,visual,sleep,if(visual&&playing)audioFrame.bands else FloatArray(0),
+  {dark=it;prefs.edit().putBoolean("dark",it).apply()},{arabic=it;prefs.edit().putBoolean("ar",it).apply()},
+  {style=it;prefs.edit().putInt("style",it).apply()},{wave=it;prefs.edit().putInt("wave",it).apply()},
+  {visual=it;prefs.edit().putBoolean("live_spectrum_v2",it).apply()},scan,{dialog="timer"})
  }
  }
  }
@@ -303,6 +306,147 @@ private val Peach=Color(0xFFFFB49B)
    }
   }
  }
+}
+
+@Composable private fun SettingsHero(ar:Boolean,dark:Boolean){
+ Box(Modifier.fillMaxWidth()){
+  Canvas(Modifier.matchParentSize()){
+   val w=size.width;val h=size.height
+   val path=Path().apply{
+    moveTo(0f,0f);lineTo(w,0f);lineTo(w,h*.76f)
+    cubicTo(w*.83f,h*.58f,w*.66f,h*.97f,w*.49f,h*.94f)
+    cubicTo(w*.29f,h*.93f,w*.18f,h*.60f,0f,h);close()
+   }
+   val top=if(dark)Color(0xFF711A3D)else Color(0xFFB53C66)
+   drawPath(path,Brush.verticalGradient(listOf(top,Color(0xFF9E2451))))
+   drawPath(path,Color(0xFFFFD5E3).copy(alpha=.8f),style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+  }
+  Row(Modifier.fillMaxWidth().statusBarsPadding().height(77.dp).padding(bottom=12.dp),
+   horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
+   Icon(Icons.Default.Settings,null,tint=Color.White,modifier=Modifier.size(28.dp))
+   Spacer(Modifier.width(9.dp))
+   Text(if(ar)"المزيد" else "More",fontSize=25.sp,fontWeight=FontWeight.ExtraBold,color=Color.White)
+  }
+ }
+}
+
+@Composable private fun SettingsPage(
+ modifier:Modifier,ar:Boolean,dark:Boolean,style:Int,wave:Int,visual:Boolean,sleep:Long,bands:FloatArray,
+ onDark:(Boolean)->Unit,onLanguage:(Boolean)->Unit,onStyle:(Int)->Unit,onWave:(Int)->Unit,
+ onVisual:(Boolean)->Unit,scan:()->Unit,timer:()->Unit
+){
+ fun t(a:String,b:String)=if(ar)a else b
+ val ink=if(dark)Color(0xFFFFF4F8)else Color(0xFF271C24)
+ val muted=ink.copy(alpha=.68f)
+ val styleNames=listOf(t("عصري","Modern 3D"),t("دائري","Circle"),t("كلاسيكي","Retro"),t("أسطوانة","Vinyl"))
+ val waveNames=listOf(t("مستطيلات","Bars"),t("موجة ناعمة","Wave"),t("دائرية","Ring"),t("انعكاس","Mirror"))
+ var picker by remember{mutableStateOf("")}
+ Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=8.dp),
+  verticalArrangement=Arrangement.spacedBy(13.dp)){
+  SettingsGroup(t("مظهر المشغل","Player appearance"),Icons.Default.PlayCircleOutline,false,dark){
+   SettingsChoice(Icons.Default.PlayCircleOutline,t("تصميم المشغل","Player design"),styleNames.getOrElse(style){styleNames.first()},dark){picker="style"}
+   SettingsDivider(dark)
+   SettingsChoice(Icons.Default.GraphicEq,t("شكل الموجات","Waveform"),waveNames.getOrElse(wave){waveNames.first()},dark){picker="wave"}
+   Box(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=5.dp).height(40.dp)
+    .clip(RoundedCornerShape(16.dp)).background(if(dark)Color(0xFF3B2B37)else Color(0xFFFFF6EE)),
+    contentAlignment=Alignment.Center){
+    Canvas(Modifier.fillMaxWidth(.78f).height(28.dp)){
+     val bars=27;val step=size.width/bars;val width=step*.54f
+     for(i in 0 until bars){
+      val example=((sin(i*.36f).absoluteValue*.58f)+.15f)*(.5f+.5f*sin(i*.91f).absoluteValue)
+      val level=if(bands.isEmpty())example else bands[(i*bands.size/bars).coerceAtMost(bands.lastIndex)]
+      val barH=(size.height*level).coerceAtLeast(2.dp.toPx())
+      val tint=lerp(Color(0xFF28BEEB),Color(0xFFE95597),i.toFloat()/(bars-1))
+      drawRoundRect(tint,Offset(i*step+(step-width)/2,(size.height-barH)/2),Size(width,barH),CornerRadius(2.dp.toPx()))
+     }
+    }
+   }
+  }
+  SettingsGroup(t("التشغيل","Playback"),Icons.Default.Headphones,true,dark){
+   SettingsToggle(Icons.Default.GraphicEq,t("الموجات الحية","Live visualizer"),visual,dark,onVisual)
+   SettingsDivider(dark)
+   SettingsChoice(Icons.Default.Timer,t("مؤقت النوم","Sleep timer"),
+    if(sleep>System.currentTimeMillis())t("مفعّل","On")else t("إيقاف","Off"),dark,timer)
+  }
+  SettingsGroup(t("المكتبة والتطبيق","Library & app"),Icons.Default.Layers,false,dark){
+   SettingsChoice(Icons.Default.Refresh,t("إعادة فحص الملفات","Rescan files"),"",dark,scan)
+   SettingsDivider(dark)
+   SettingsChoice(Icons.Default.Language,t("اللغة","Language"),if(ar)"العربية" else "English",dark){picker="language"}
+   SettingsDivider(dark)
+   SettingsToggle(Icons.Default.DarkMode,t("الوضع الداكن","Dark mode"),dark,dark,onDark)
+  }
+  Spacer(Modifier.height(3.dp))
+ }
+ if(picker.isNotEmpty()){
+  val items=when(picker){"style"->styleNames;"wave"->waveNames;else->listOf("العربية","English")}
+  val selected=when(picker){"style"->style;"wave"->wave;else->if(ar)0 else 1}
+  AlertDialog(onDismissRequest={picker=""},title={Text(when(picker){"style"->t("تصميم المشغل","Player design");"wave"->t("شكل الموجات","Waveform");else->t("اللغة","Language")},fontWeight=FontWeight.Bold)},
+   text={Column{
+    items.forEachIndexed{i,label->
+     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable{
+      when(picker){"style"->onStyle(i);"wave"->onWave(i);else->onLanguage(i==0)}
+      picker=""
+     }.padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically){
+      RadioButton(selected==i,{when(picker){"style"->onStyle(i);"wave"->onWave(i);else->onLanguage(i==0)};picker=""})
+      Text(label,color=ink,fontSize=15.sp,fontWeight=if(selected==i)FontWeight.Bold else FontWeight.Normal)
+     }
+    }
+   }},confirmButton={TextButton(onClick={picker=""}){Text(t("تم","Done"),color=muted)}})
+ }
+}
+
+@Composable private fun SettingsGroup(
+ title:String,icon:androidx.compose.ui.graphics.vector.ImageVector,blue:Boolean,dark:Boolean,content:@Composable ColumnScope.()->Unit
+){
+ val shape=RoundedCornerShape(21.dp)
+ val titleColor=if(dark)Color.White else if(blue)Color(0xFF174A75)else Raspberry
+ val header=if(blue){
+  if(dark)listOf(Color(0xFF4A7996),Color(0xFF315C7A))else listOf(Color(0xFFE4F8FF),Color(0xFFB6DAEF))
+ }else{
+  if(dark)listOf(Color(0xFF92516B),Color(0xFF623247))else listOf(Color(0xFFFFE9ED),Color(0xFFF8CAD6))
+ }
+ Column(Modifier.fillMaxWidth().shadow(4.dp,shape).clip(shape)
+  .background(Brush.verticalGradient(header)).border(1.dp,Color.White.copy(alpha=if(dark).2f else .9f),shape)){
+  Row(Modifier.fillMaxWidth().height(34.dp).padding(horizontal=13.dp),verticalAlignment=Alignment.CenterVertically){
+   Icon(icon,null,tint=titleColor,modifier=Modifier.size(22.dp))
+   Spacer(Modifier.width(8.dp))
+   Text(title,fontWeight=FontWeight.ExtraBold,fontSize=16.sp,color=titleColor,maxLines=1)
+  }
+  Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+   .background(if(dark)Color(0xFF342831)else Color(0xFFFFF9F2))
+   .border(1.dp,Color.White.copy(alpha=if(dark).10f else .85f),RoundedCornerShape(18.dp))
+   .padding(horizontal=5.dp,vertical=1.dp),content=content)
+ }
+}
+
+@Composable private fun SettingsChoice(icon:androidx.compose.ui.graphics.vector.ImageVector,title:String,value:String,dark:Boolean,action:()->Unit){
+ val ink=if(dark)Color(0xFFFFF4F8)else Color(0xFF271C24)
+ Row(Modifier.fillMaxWidth().heightIn(min=46.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick=action)
+  .padding(horizontal=9.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+  Icon(icon,null,tint=if(dark)Color(0xFFFF9DBD)else Raspberry,modifier=Modifier.size(23.dp))
+  Spacer(Modifier.width(9.dp))
+  Text(title,Modifier.weight(1f),color=ink,fontSize=13.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+  if(value.isNotEmpty())Text(value,color=ink.copy(alpha=.78f),fontSize=12.sp,fontWeight=FontWeight.Medium,maxLines=1)
+  Spacer(Modifier.width(5.dp))
+  Icon(if(LocalLayoutDirection.current==LayoutDirection.Rtl)Icons.Default.KeyboardArrowLeft else Icons.Default.KeyboardArrowRight,null,tint=ink.copy(alpha=.8f),modifier=Modifier.size(18.dp))
+ }
+}
+
+@Composable private fun SettingsToggle(icon:androidx.compose.ui.graphics.vector.ImageVector,title:String,checked:Boolean,dark:Boolean,action:(Boolean)->Unit){
+ val ink=if(dark)Color(0xFFFFF4F8)else Color(0xFF271C24)
+ Row(Modifier.fillMaxWidth().height(46.dp).padding(horizontal=9.dp),verticalAlignment=Alignment.CenterVertically){
+  Icon(icon,null,tint=if(dark)Color(0xFFFF9DBD)else Raspberry,modifier=Modifier.size(23.dp))
+  Spacer(Modifier.width(9.dp))
+  Text(title,Modifier.weight(1f),color=ink,fontSize=13.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
+  Switch(checked=checked,onCheckedChange=action,modifier=Modifier.graphicsLayer{scaleX=.80f;scaleY=.80f},
+   colors=SwitchDefaults.colors(checkedTrackColor=Color(0xFFC83B6C),checkedThumbColor=Color.White,
+    uncheckedTrackColor=if(dark)Color(0xFF68505D)else Color(0xFFE3D4D6),uncheckedThumbColor=Color.White,
+    uncheckedBorderColor=Color.Transparent))
+ }
+}
+
+@Composable private fun SettingsDivider(dark:Boolean){
+ HorizontalDivider(Modifier.padding(horizontal=9.dp),color=if(dark)Color.White.copy(alpha=.08f)else Color(0xFFEADFD9))
 }
 
 @Composable private fun MiniSpectrum(bands:FloatArray,modifier:Modifier){
