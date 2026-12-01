@@ -82,14 +82,37 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  LaunchedEffect(player,songs){while(true){if(player!=null){current=songs.find{it.id.toString()==player.currentMediaItem?.mediaId};playing=player.isPlaying;pos=player.currentPosition;duration=player.duration.coerceAtLeast(0);queue=(0 until player.mediaItemCount).mapNotNull{i->songs.find{it.id.toString()==player.getMediaItemAt(i).mediaId}};if(sleep>0&&System.currentTimeMillis()>=sleep){player.pause();sleep=0}};delay(250)}}
  fun play(s:Song,items:List<Song>){player?.apply{setMediaItems(items.map{it.item()},items.indexOf(s).coerceAtLeast(0),0);prepare();play()};page="player"}
  fun favorite(s:Song){val id=s.id.toString();fav=if(id in fav)fav-id else fav+id;prefs.edit().putStringSet("fav",fav).apply()}
- val accent=Orange;val bg=if(dark)Color(0xFF21191D) else Color(0xFFFFF5F1);val fg=if(dark)Color.White else Color(0xFF241C2B)
+ val accent=Raspberry;val bg=if(dark)Color(0xFF21191D) else Color(0xFFFAF7F4);val fg=if(dark)Color.White else Color(0xFF211B20)
  MaterialTheme(colorScheme=if(dark)darkColorScheme(primary=accent,background=bg,surface=Color(0xFF302329))else lightColorScheme(primary=accent,background=bg,surface=Color.White)){
  CompositionLocalProvider(LocalLayoutDirection provides if(arabic) LayoutDirection.Rtl else LayoutDirection.Ltr){
- Scaffold(containerColor=bg,topBar={if(page!="home"&&page!="player")TopAppBar(title={Text(if(page=="home")"Real Music Player" else when(page){"player"->tr("المشغل","Now playing");"settings"->tr("الإعدادات","Settings");"favorites"->tr("المفضلة","Favorites");"search"->tr("بحث","Search");"queue"->tr("قائمة الانتظار","Queue");else->tr("مكتبتي","Library")},fontWeight=FontWeight.Bold)},navigationIcon={if(page!="home")TextButton(onClick={page="home"}){Text("‹",fontSize=28.sp)}},actions={TextButton(onClick={page="search"}){Text("⌕",fontSize=25.sp)}})},bottomBar={Column(Modifier.background(bg)){if(current!=null&&page!="player"){Row(Modifier.padding(horizontal=12.dp,vertical=6.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brush.horizontalGradient(listOf(Peach.copy(alpha=if(dark).25f else .18f),Pink.copy(alpha=.15f)))).clickable{page="player"}.padding(8.dp),verticalAlignment=Alignment.CenterVertically){SongArt(current!!,42.dp);Column(Modifier.weight(1f).padding(horizontal=8.dp)){Text(current!!.title,maxLines=1,fontWeight=FontWeight.Bold);Text(current!!.artist,maxLines=1,fontSize=11.sp)};Box(Modifier.width(55.dp)){WaveView(samples,0,Pink)};IconButton(onClick={if(playing)player?.pause()else player?.play()}){Icon(if(playing)Icons.Default.Pause else Icons.Default.PlayArrow,null,tint=Orange)}}};if(page!="player")NavigationBar(containerColor=if(dark)Color(0xFF302329)else Color(0xFFFFEDE7)){listOf("home" to tr("المكتبة","Library"),"album" to tr("الألبومات","Albums"),"lists" to tr("قوائم","Lists"),"search" to tr("بحث","Search"),"settings" to tr("المزيد","More")).forEachIndexed{i,(p,label)->NavigationBarItem(selected=page==p,onClick={page=p},icon={Icon(listOf(Icons.Default.Home,Icons.Default.Album,Icons.Default.QueueMusic,Icons.Default.Search,Icons.Default.MoreHoriz)[i],null)},label={Text(label,fontSize=10.sp)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Orange,selectedTextColor=Orange,indicatorColor=Orange.copy(alpha=.13f)))}}}}){pad->
+ Scaffold(containerColor=bg,topBar={if(page!="home"&&page!="player")TopAppBar(title={Text(if(page=="home")"Real Music Player" else when(page){"player"->tr("المشغل","Now playing");"settings"->tr("الإعدادات","Settings");"favorites"->tr("المفضلة","Favorites");"search"->tr("بحث","Search");"queue"->tr("قائمة الانتظار","Queue");else->tr("مكتبتي","Library")},fontWeight=FontWeight.Bold)},navigationIcon={if(page!="home")TextButton(onClick={page="home"}){Text("‹",fontSize=28.sp)}},actions={TextButton(onClick={page="search"}){Text("⌕",fontSize=25.sp)}})},bottomBar={
+ if(page!="player") Column(Modifier.background(bg).navigationBarsPadding()){
+  val miniSong=current ?: songs.firstOrNull()
+  if(miniSong!=null) RaspberryMini(playing,miniSong.id.toString() in fav,player?.shuffleModeEnabled==true,
+   {favorite(miniSong)},{player?.seekToPreviousMediaItem()},
+   {if(current==null){play(miniSong,songs);page="home"}else if(playing)player?.pause()else player?.play()},
+   {player?.seekToNextMediaItem()},{player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled}},{page="player"},arabic)
+  Row(Modifier.fillMaxWidth().padding(horizontal=10.dp,vertical=7.dp),horizontalArrangement=Arrangement.SpaceEvenly){
+   val destinations=listOf("home" to tr("المكتبة","Library"),"lists" to tr("قوائمي","My lists"),"favorites" to tr("المفضلة","Favorites"),"settings" to tr("المزيد","More"))
+   val icons=listOf(Icons.Default.MusicNote,Icons.Default.QueueMusic,Icons.Default.FavoriteBorder,Icons.Default.MoreHoriz)
+   destinations.forEachIndexed{i,(p,label)->
+    val active=page==p || (p=="home" && page in listOf("songs","album","artist","folder","group","search","queue"))
+    Column(Modifier.weight(1f).padding(horizontal=3.dp).clip(RoundedCornerShape(18.dp)).background(if(active) Raspberry.copy(alpha=.12f) else Color.Transparent).clickable{page=p}.padding(vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally){
+     Icon(icons[i],label,tint=if(active) Raspberry else fg,modifier=Modifier.size(25.dp))
+     Text(label,fontSize=11.sp,fontWeight=FontWeight.SemiBold,color=if(active) Raspberry else fg)
+    }
+   }
+  }
+ }
+ }){pad->
  val modifier=Modifier.padding(pad).fillMaxSize().padding(16.dp)
  @Composable fun Rows(tracks:List<Song>){LazyColumn(Modifier.fillMaxSize()){items(tracks){s->Row(Modifier.fillMaxWidth().clickable{play(s,tracks)}.padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){SongArt(s,48.dp);Column(Modifier.weight(1f).padding(horizontal=12.dp)){Text(s.title,maxLines=1,fontWeight=FontWeight.SemiBold);Text(s.artist+" • "+time(s.duration),fontSize=12.sp,color=fg.copy(alpha=.65f))};TextButton(onClick={favorite(s)}){Text(if(s.id.toString() in fav)"♥" else "♡")};TextButton(onClick={selected=s;dialog="song"}){Text("⋮")}};HorizontalDivider(color=fg.copy(alpha=.08f))}}}
  when(page){
- "home"->OrangeHome(songs,lists.keys.toList(),arabic,dark,{page=it},{play(it,songs)},{name="";dialog="new"},{group=it;groupType="lists";page="group"},scan)
+ "home"->RaspberryHome(songs,current,playing,arabic,dark,Modifier.padding(pad),
+  {s,tracks->if(current?.id==s.id) page="player" else {play(s,tracks);page="home"}},
+  {selected=it;dialog="song"},{page="search"},
+  {tracks->if(tracks.isNotEmpty()){player?.let{it.shuffleModeEnabled=true};play(tracks.random(),tracks);page="home"}},scan,
+  {g,type->group=g;groupType=type;page="group"})
 
  "songs","favorites","search","queue","group"->Column(modifier){if(page=="search")OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text(tr("ابحث عن أغنية أو فنان","Search songs or artists"))});Rows(when(page){"favorites"->songs.filter{it.id.toString() in fav};"search"->songs.filter{it.title.contains(query,true)||it.artist.contains(query,true)};"queue"->queue;"group"->songs.filter{when(groupType){"album"->it.album==group;"artist"->it.artist==group;"folder"->it.folder==group;else->it.id.toString() in lists[group].orEmpty()}};else->songs})}
  "album","artist","folder","lists"->Column(modifier){if(page=="lists")Button(onClick={name="";dialog="new"}){Text(tr("إنشاء قائمة","New playlist"))};val groups=when(page){"album"->songs.map{it.album};"artist"->songs.map{it.artist};"folder"->songs.map{it.folder};else->lists.keys.toList()}.distinct().sorted();LazyColumn{items(groups){g->ListItem(headlineContent={Text(g)},leadingContent={Text("♫",color=accent)},modifier=Modifier.clickable{group=g;groupType=page;page="group"})}}}
@@ -98,7 +121,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  }
  }
  }
- if(dialog.isNotEmpty())AlertDialog(onDismissRequest={dialog=""},title={Text(when(dialog){"new"->tr("قائمة جديدة","New playlist");"timer"->tr("مؤقت النوم","Sleep timer");"waves"->tr("الموجات الصوتية","Visualizer");else->selected?.title.orEmpty()})},text={Column{when(dialog){"new"->OutlinedTextField(name,{name=it});"waves"->{listOf("Bars","Wave","Ring","Mirror").forEachIndexed{i,label->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(wave==i,{wave=i;prefs.edit().putInt("wave",i).apply()});Text(label)}};TextButton(onClick={visual=true;grantAudio()}){Text(tr("تفعيل الموجات الحقيقية","Enable live audio"))}};"timer"->listOf(0,15,30,60).forEach{m->TextButton(onClick={sleep=if(m==0)0 else System.currentTimeMillis()+m*60000L;dialog=""}){Text(if(m==0)tr("إلغاء المؤقت","Cancel timer")else "$m min")}};else->{Text(tr("إضافة إلى قائمة","Add to playlist"));lists.keys.forEach{k->TextButton(onClick={selected?.let{lists=lists+(k to (lists[k].orEmpty()+it.id.toString()).distinct());saveLists()};dialog=""}){Text(k)}}}}}},confirmButton={TextButton(onClick={if(dialog=="new"&&name.isNotBlank()){lists=lists+(name.trim() to lists[name.trim()].orEmpty());saveLists()};dialog=""}){Text(tr("تم","Done"))}})
+ if(dialog.isNotEmpty())AlertDialog(onDismissRequest={dialog=""},title={Text(when(dialog){"new"->tr("قائمة جديدة","New playlist");"timer"->tr("مؤقت النوم","Sleep timer");"waves"->tr("الموجات الصوتية","Visualizer");else->selected?.title.orEmpty()})},text={Column{when(dialog){"new"->OutlinedTextField(name,{name=it});"waves"->{listOf("Bars","Wave","Ring","Mirror").forEachIndexed{i,label->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(wave==i,{wave=i;prefs.edit().putInt("wave",i).apply()});Text(label)}};TextButton(onClick={visual=true;grantAudio()}){Text(tr("تفعيل الموجات الحقيقية","Enable live audio"))}};"timer"->listOf(0,15,30,60).forEach{m->TextButton(onClick={sleep=if(m==0)0 else System.currentTimeMillis()+m*60000L;dialog=""}){Text(if(m==0)tr("إلغاء المؤقت","Cancel timer")else "$m min")}};else->{selected?.let{s->TextButton(onClick={favorite(s);dialog=""}){Text(if(s.id.toString() in fav)tr("إزالة من المفضلة","Remove from favorites")else tr("إضافة إلى المفضلة","Add to favorites"))}};Text(tr("إضافة إلى قائمة","Add to playlist"));lists.keys.forEach{k->TextButton(onClick={selected?.let{lists=lists+(k to (lists[k].orEmpty()+it.id.toString()).distinct());saveLists()};dialog=""}){Text(k)}}}}}},confirmButton={TextButton(onClick={if(dialog=="new"&&name.isNotBlank()){lists=lists+(name.trim() to lists[name.trim()].orEmpty());saveLists()};dialog=""}){Text(tr("تم","Done"))}})
  }
 }
 @Composable fun WaveView(samples:ByteArray,mode:Int,color:Color){Canvas(Modifier.fillMaxWidth().height(85.dp).padding(8.dp)){val n=64;val mid=size.height/2;fun amp(i:Int):Float {
@@ -106,6 +129,8 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  }
  val step=size.width/n;val path=Path();for(i in 0 until n){val a=amp(i)*mid;val x=i*step;when(mode){0->drawLine(color,Offset(x,mid-a),Offset(x,mid+a),step*.65f,StrokeCap.Round);1->{val y=mid+a*if(i%2==0)1 else -1;if(i==0)path.moveTo(x,y)else path.lineTo(x,y)};2->{val angle=i*2*PI/n;val r=mid*.55f;val c=center;drawLine(color,Offset(c.x+cos(angle).toFloat()*r,c.y+sin(angle).toFloat()*r),Offset(c.x+cos(angle).toFloat()*(r+a*.4f),c.y+sin(angle).toFloat()*(r+a*.4f)),3f)};else->{drawLine(color,Offset(x,mid),Offset(x,mid-a),step*.5f);drawLine(color.copy(alpha=.4f),Offset(x,mid),Offset(x,mid+a),step*.5f)}}};if(mode==1)drawPath(path,color,style=androidx.compose.ui.graphics.drawscope.Stroke(3f))}}
 
+private val Raspberry=Color(0xFFAD2452)
+private val RoseLight=Color(0xFFFFDFE9)
 private val Orange=Color(0xFFFF7900)
 private val Pink=Color(0xFFFF536B)
 private val Peach=Color(0xFFFFB49B)
@@ -113,6 +138,136 @@ private val Peach=Color(0xFFFFB49B)
  val context=LocalContext.current
  val art by produceState<android.graphics.Bitmap?>(null,song.id){value=withContext(Dispatchers.IO){runCatching{val r=android.media.MediaMetadataRetriever();try{r.setDataSource(context,ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,song.id));r.embeddedPicture?.let{bytes->val opts=android.graphics.BitmapFactory.Options().apply{inSampleSize=2};android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)}}finally{r.release()}}.getOrNull()}}
  Box(Modifier.size(size).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Peach,Pink))),contentAlignment=Alignment.Center){if(art!=null)Image(art!!.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)else Icon(Icons.Default.MusicNote,null,tint=Color.White,modifier=Modifier.size(size*.55f))}
+}
+
+@Composable private fun RaspberryHome(
+ songs:List<Song>,current:Song?,playing:Boolean,ar:Boolean,dark:Boolean,modifier:Modifier,
+ play:(Song,List<Song>)->Unit,menu:(Song)->Unit,search:()->Unit,shuffle:(List<Song>)->Unit,
+ scan:()->Unit,openGroup:(String,String)->Unit
+){
+ fun t(a:String,b:String)=if(ar)a else b
+ val ink=if(dark)Color(0xFFFFF4F7) else Color(0xFF211B20)
+ val muted=ink.copy(alpha=.62f)
+ val keyColor=if(dark)Color(0xFFFF9CBD) else Raspberry
+ val paper=if(dark)Color(0xFF33252D) else Color(0xFFFFFCFA)
+ var tab by remember{mutableIntStateOf(0)}
+ var sort by remember{mutableIntStateOf(0)}
+ var sortOpen by remember{mutableStateOf(false)}
+ val tracks=remember(songs,sort){when(sort){1->songs.sortedBy{it.artist.lowercase()};2->songs.sortedBy{it.duration};3->songs.sortedByDescending{it.duration};else->songs.sortedBy{it.title.lowercase()}}}
+ val types=listOf("songs","artist","album","folder")
+ val labels=listOf(t("الأغاني","Songs"),t("الفنانون","Artists"),t("الألبومات","Albums"),t("المجلدات","Folders"))
+ Column(modifier.fillMaxSize().padding(horizontal=16.dp)){
+  Row(Modifier.fillMaxWidth().height(62.dp),verticalAlignment=Alignment.CenterVertically){
+   Text(t("المكتبة","Library"),Modifier.weight(1f),fontSize=27.sp,fontWeight=FontWeight.ExtraBold,color=ink)
+   Box{
+    IconButton(onClick={sortOpen=true}){Icon(Icons.Default.Sort,t("ترتيب","Sort"),tint=ink)}
+    DropdownMenu(expanded=sortOpen,onDismissRequest={sortOpen=false}){
+     listOf(t("الاسم","Title"),t("الفنان","Artist"),t("الأقصر مدة","Shortest"),t("الأطول مدة","Longest")).forEachIndexed{i,label->
+      DropdownMenuItem(text={Text(label)},onClick={sort=i;sortOpen=false},trailingIcon={if(sort==i)Icon(Icons.Default.Check,null,tint=keyColor)})
+     }
+    }
+   }
+   IconButton(onClick=search){Icon(Icons.Default.Search,t("بحث","Search"),tint=ink)}
+   Box(Modifier.size(42.dp).shadow(5.dp,RoundedCornerShape(12.dp))
+    .clip(RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(Color(0xFFC94A74),Color(0xFF8C1740))))
+    .clickable{shuffle(tracks)}.padding(9.dp),contentAlignment=Alignment.Center){
+    Icon(Icons.Default.Shuffle,t("تشغيل عشوائي","Shuffle"),tint=Color.White)
+   }
+  }
+  // Raised, unified segmented capsule inspired by concept 14.
+  Row(Modifier.fillMaxWidth().padding(top=5.dp,bottom=15.dp)
+   .shadow(3.dp,RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp))
+   .background(Brush.verticalGradient(if(dark)listOf(Color(0xFF59404E),Color(0xFF382630))else listOf(Color(0xFFFFF4F8),Color(0xFFF7D8E3))))
+   .border(1.dp,Color.White.copy(alpha=if(dark).09f else .70f),RoundedCornerShape(28.dp)).padding(3.dp),
+   verticalAlignment=Alignment.CenterVertically){
+   labels.forEachIndexed{i,label->
+    val active=i==tab
+    Box(Modifier.weight(1f).height(41.dp).then(if(active)Modifier.shadow(2.dp,RoundedCornerShape(24.dp))else Modifier)
+     .clip(RoundedCornerShape(24.dp)).background(if(active)Brush.verticalGradient(listOf(Color(0xFFC54270),Color(0xFF941B48)))else Brush.verticalGradient(listOf(Color.Transparent,Color.Transparent)))
+     .clickable{tab=i},contentAlignment=Alignment.Center){
+     Text(label,fontSize=12.sp,fontWeight=FontWeight.Bold,color=if(active)Color.White else ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+    }
+   }
+  }
+  if(songs.isEmpty()){
+   Column(Modifier.fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+    Icon(Icons.Default.MusicNote,null,tint=keyColor,modifier=Modifier.size(52.dp))
+    Text(t("لا توجد ملفات صوتية","No audio files"),color=ink,modifier=Modifier.padding(12.dp))
+    Button(onClick=scan){Text(t("فحص الهاتف","Scan device"))}
+   }
+  }else if(tab==0){
+   LazyColumn(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(paper),
+    contentPadding=PaddingValues(horizontal=4.dp,vertical=4.dp)){
+    items(tracks,key={it.id}){s->
+     val active=current?.id==s.id
+     val shape=RoundedCornerShape(19.dp)
+     Row(Modifier.fillMaxWidth().padding(vertical=2.dp)
+      .then(if(active)Modifier.shadow(5.dp,shape)else Modifier)
+      .clip(shape).background(if(active)Brush.verticalGradient(if(dark)listOf(Color(0xFF73354D),Color(0xFF502A3D))else listOf(Color(0xFFFFEDF3),Color(0xFFF6CDDC)))else Brush.verticalGradient(listOf(Color.Transparent,Color.Transparent)))
+      .clickable{play(s,tracks)}.padding(horizontal=8.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+      Box(Modifier.shadow(3.dp,RoundedCornerShape(11.dp))){SongArt(s,52.dp)}
+      Column(Modifier.weight(1f).padding(horizontal=10.dp)){
+       Text(s.title,fontSize=15.sp,fontWeight=FontWeight.Bold,color=if(active)keyColor else ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+       Text(s.artist,fontSize=12.sp,color=muted,maxLines=1,overflow=TextOverflow.Ellipsis)
+      }
+      Text(time(s.duration),fontSize=12.sp,color=muted,fontWeight=FontWeight.Medium)
+      if(active&&playing){
+       Box(Modifier.size(42.dp).clickable{play(s,tracks)},contentAlignment=Alignment.Center){
+        Icon(Icons.Default.GraphicEq,t("يتم التشغيل","Playing"),tint=keyColor,modifier=Modifier.size(23.dp))
+       }
+      }else IconButton(onClick={menu(s)},modifier=Modifier.size(42.dp)){Icon(Icons.Default.MoreVert,t("خيارات الأغنية","Song options"),tint=ink)}
+     }
+     if(!active)HorizontalDivider(Modifier.padding(horizontal=9.dp),color=ink.copy(alpha=.055f))
+    }
+   }
+  }else{
+   val groups=remember(songs,tab){songs.groupBy{when(tab){1->it.artist;2->it.album;else->it.folder}}.toSortedMap()}
+   LazyColumn(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(paper),contentPadding=PaddingValues(4.dp)){
+    items(groups.entries.toList(),key={it.key}){entry->
+     Row(Modifier.fillMaxWidth().clickable{openGroup(entry.key,types[tab])}.padding(10.dp),verticalAlignment=Alignment.CenterVertically){
+      if(tab==2){SongArt(entry.value.first(),50.dp)}else{
+       Box(Modifier.size(50.dp).shadow(3.dp,RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(if(dark)Color(0xFF75435B)else RoseLight,if(dark)Color(0xFF4D293B)else Color(0xFFFFC4D8))),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){
+        Icon(if(tab==1)Icons.Default.Person else Icons.Default.Folder,null,tint=keyColor,modifier=Modifier.size(27.dp))
+       }
+      }
+      Column(Modifier.weight(1f).padding(horizontal=12.dp)){
+       Text(entry.key,fontWeight=FontWeight.Bold,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+       Text("${entry.value.size} "+t("أغنية","songs"),fontSize=12.sp,color=muted)
+      }
+      Icon(Icons.Default.KeyboardArrowLeft,null,tint=muted)
+     }
+     HorizontalDivider(color=ink.copy(alpha=.055f))
+    }
+   }
+  }
+ }
+}
+
+@Composable private fun RaspberryMini(
+ playing:Boolean,favorite:Boolean,shuffled:Boolean,
+ fav:()->Unit,previous:()->Unit,toggle:()->Unit,next:()->Unit,shuffle:()->Unit,open:()->Unit,ar:Boolean
+){
+ fun t(a:String,b:String)=if(ar)a else b
+ val capsule=RoundedCornerShape(34.dp)
+ Box(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=7.dp)){
+  Row(Modifier.fillMaxWidth().height(62.dp).align(Alignment.Center)
+   .shadow(7.dp,capsule).clip(capsule)
+   .background(Brush.verticalGradient(listOf(Color(0xFFD04B79),Color(0xFFAC2451),Color(0xFF7C153D))))
+   .border(1.dp,Color(0xFFCD6386),capsule).clickable(onClick=open)
+   .padding(horizontal=8.dp),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
+   IconButton(onClick=shuffle){Icon(Icons.Default.Shuffle,t("عشوائي","Shuffle"),tint=if(shuffled)Color(0xFFFFBDD4)else Color.White)}
+   IconButton(onClick=next){Icon(Icons.Default.SkipNext,t("التالي","Next"),tint=Color.White)}
+   Spacer(Modifier.width(60.dp))
+   IconButton(onClick=previous){Icon(Icons.Default.SkipPrevious,t("السابق","Previous"),tint=Color.White)}
+   IconButton(onClick=fav){Icon(if(favorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,t("المفضلة","Favorite"),tint=Color.White)}
+  }
+  Box(Modifier.align(Alignment.Center).size(66.dp).shadow(8.dp,CircleShape).clip(CircleShape)
+   .background(Brush.verticalGradient(listOf(Color(0xFFFFF6F9),Color(0xFFFFCEE0))))
+   .border(5.dp,Color(0xFFCB4B77),CircleShape).clickable(onClick=toggle),
+   contentAlignment=Alignment.Center){
+   Icon(if(playing)Icons.Default.Pause else Icons.Default.PlayArrow,t("تشغيل أو إيقاف","Play or pause"),tint=Raspberry,modifier=Modifier.size(31.dp))
+  }
+ }
 }
 @Composable private fun OrangeHome(songs:List<Song>,lists:List<String>,ar:Boolean,dark:Boolean,nav:(String)->Unit,play:(Song)->Unit,newList:()->Unit,openList:(String)->Unit,scan:()->Unit){
  fun t(a:String,b:String)=if(ar)a else b
