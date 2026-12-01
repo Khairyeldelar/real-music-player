@@ -116,7 +116,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   val target=closingPlayerTo
   if(target!=null){
    animate(initialValue=playerDrag,targetValue=1f,
-    animationSpec=tween(170,easing=FastOutSlowInEasing)){value,_->playerDrag=value}
+    animationSpec=tween(150,easing=LinearOutSlowInEasing)){value,_->playerDrag=value}
    page=target
    playerDrag=0f
    closingPlayerTo=null
@@ -159,7 +159,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
      }
      if(claimed){
       change.consume()
-      playerDrag=(delta.y/distance).coerceIn(0f,.90f)
+      playerDrag=(delta.y/distance).coerceIn(0f,1f)
      }
     }
    }finally{
@@ -301,13 +301,13 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   Box(Modifier.padding(pad).fillMaxSize().then(dismissGesture)){
    Box(Modifier.fillMaxSize().graphicsLayer{
     val collapse=playerDrag.coerceIn(0f,1f)
-    // Follow the finger in screen pixels; shrink only toward the end.
-    val shrink=((collapse-.18f)/.82f).coerceIn(0f,1f)
+    // One direct transform: every pixel of downward motion shrinks the
+    // whole page uniformly, toward the middle of the fixed player button.
     transformOrigin=TransformOrigin(.5f,0f)
-    val scale=1f-.90f*shrink
+    val scale=1f-collapse
     scaleX=scale
     scaleY=scale
-    translationY=(size.height*.95f+lift)*collapse
+    translationY=(size.height+lift)*collapse
    }.drawWithContent{
     // Record the player once and replay the same display list while swiping.
     if(!freezeLayer||playerLayer.size==IntSize.Zero){
