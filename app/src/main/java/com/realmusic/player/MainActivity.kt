@@ -395,56 +395,56 @@ private val Peach=Color(0xFFFFB49B)
  }
 }
 
-// Reference design 4: a compact, continuous sculpted aqua dock.
-// The five keys meet edge-to-edge; the ivory player medallion is centered.
+// Approved reference 4: four contiguous ivory keys on a raised aqua base,
+// with a raspberry player medallion and two live light trails.
 @Composable private fun Design7Navigation(active:String,ar:Boolean,dark:Boolean,playing:Boolean,onNavigate:(String)->Unit){
  fun t(a:String,b:String)=if(ar)a else b
- val ink=if(dark)Color(0xFFF3FCFF)else Color(0xFF123C4D)
- val selected=if(dark)Color(0xFFFF9BBC)else Raspberry
- val dock=RoundedCornerShape(20.dp)
+ val ink=if(dark)Color(0xFFF8F0E7)else Color(0xFF151718)
+ val selected=if(dark)Color(0xFFFF9BBC)else Color(0xFFC1255A)
+ val dock=RoundedCornerShape(22.dp)
  val keys=listOf("home","lists","player","favorites","settings")
  val labels=listOf(t("الرئيسية","Home"),t("قوائمي","My lists"),t("المشغل","Player"),t("المفضلة","Favorites"),t("المزيد","More"))
  val icons=listOf(Icons.Default.Home,Icons.Default.QueueMusic,Icons.Default.MusicNote,Icons.Default.FavoriteBorder,Icons.Default.Settings)
- val aqua=if(dark)listOf(Color(0xFF528A99),Color(0xFF346378),Color(0xFF224858))else listOf(Color(0xFFE2FBFF),Color(0xFFB4E9F1),Color(0xFF70C9DC))
- val ivory=if(dark)listOf(Color(0xFF65525D),Color(0xFF46353F),Color(0xFF30242D))else listOf(Color(0xFFFFFFFF),Color(0xFFFFFCF5),Color(0xFFF0E1CE))
- Box(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp).height(64.dp)){
-  Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(57.dp)
-   .shadow(4.dp,dock).clip(dock)
-   .background(Brush.verticalGradient(if(dark)listOf(Color(0xFF77BCD0),Color(0xFF28586D))else listOf(Color(0xFFE1FCFF),Color(0xFF8DDBEA),Color(0xFF3698B7))))
-   .border(1.4.dp,Color(0xFFB9F4FF),dock))
-  Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start=3.dp,end=3.dp,bottom=3.dp),
-   horizontalArrangement=Arrangement.spacedBy(0.dp),verticalAlignment=Alignment.Bottom){
+ val ivory=if(dark)listOf(Color(0xFF665560),Color(0xFF4A3A46),Color(0xFF332932))else listOf(Color(0xFFFFFEF9),Color(0xFFF9F1E4),Color(0xFFEADBC6))
+ Box(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=3.dp).height(72.dp)){
+  Box(Modifier.align(Alignment.Center).fillMaxWidth().height(63.dp)
+   .shadow(5.dp,dock).clip(dock)
+   .background(Brush.verticalGradient(if(dark)listOf(Color(0xFF9CDEEA),Color(0xFF438FA8),Color(0xFF22566C))else listOf(Color(0xFFC3F4FA),Color(0xFF81CFDB),Color(0xFF4BADC1),Color(0xFF2D879C))))
+   .border(1.5.dp,Color(0xFF9FE5EF),dock).padding(3.dp)){
+   Box(Modifier.fillMaxSize().clip(RoundedCornerShape(19.dp))
+    .background(Brush.verticalGradient(listOf(Color(0xFFACEDF3).copy(alpha=.65f),Color(0xFF429EAF).copy(alpha=.5f))))
+    .border(1.dp,Color(0xFF5099AB).copy(alpha=.55f),RoundedCornerShape(19.dp)))
+  }
+  Row(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal=5.dp),
+   horizontalArrangement=Arrangement.spacedBy(0.dp),verticalAlignment=Alignment.CenterVertically){
    keys.forEachIndexed{i,key->
     val isActive=active==key
     if(key=="player"){
-     BoxWithConstraints(Modifier.weight(1.10f).height(61.dp).zIndex(1f),contentAlignment=Alignment.Center){
-      // The backing fills the middle segment, so the circular key never
-      // leaves empty slots between the surrounding rectangular keys.
-      Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(51.dp)
-       .background(Brush.verticalGradient(aqua),RoundedCornerShape(12.dp)))
-      val buttonSize=minOf(maxWidth,61.dp)
+     BoxWithConstraints(Modifier.weight(1.19f).height(72.dp).zIndex(1f),contentAlignment=Alignment.Center){
+      val buttonSize=minOf(maxWidth,69.dp)
       Box(Modifier.size(buttonSize).shadow(5.dp,CircleShape).clip(CircleShape)
-       .background(Brush.verticalGradient(ivory))
-       .border(1.2.dp,Color.White.copy(alpha=if(dark).42f else .98f),CircleShape)
+       .background(Brush.verticalGradient(listOf(Color(0xFFED6A91),Color(0xFFD64176),Color(0xFFC1275B),Color(0xFFA8204E))))
+       .border(1.4.dp,Color(0xFFF7A2BA),CircleShape)
+       .padding(2.dp).border(.7.dp,Color(0xFFAF2854),CircleShape)
        .clickable{onNavigate(key)},contentAlignment=Alignment.Center){
        Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-        Icon(icons[i],labels[i],tint=selected,modifier=Modifier.size(24.dp))
-        Text(labels[i],fontSize=10.sp,fontWeight=FontWeight.Bold,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+        Icon(icons[i],labels[i],tint=Color.White,modifier=Modifier.size(25.dp))
+        Spacer(Modifier.height(2.dp))
+        Text(labels[i],fontSize=11.sp,fontWeight=FontWeight.ExtraBold,color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)
        }
       }
-      if(playing)PlayerWaveHalo(buttonSize,Modifier.requiredSize(buttonSize+10.dp))
+      if(playing)PlayerWaveHalo(buttonSize,Modifier.requiredSize(buttonSize+13.dp))
      }
     }else{
      val shape=RoundedCornerShape(12.dp)
-     val colors=if(isActive)ivory else aqua
-     Column(Modifier.weight(1f).height(51.dp).shadow(2.dp,shape).clip(shape)
-      .background(Brush.verticalGradient(colors))
-      .border(.8.dp,if(dark)Color.White.copy(alpha=.25f)else Color(0xFFE7FCFF),shape)
+     Column(Modifier.weight(1f).height(53.dp).shadow(3.dp,shape).clip(shape)
+      .background(Brush.verticalGradient(ivory))
+      .border(.9.dp,if(dark)Color.White.copy(alpha=.24f)else Color(0xFFFFF9EE),shape)
       .clickable{onNavigate(key)}.padding(horizontal=1.dp),
       horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-      Icon(icons[i],labels[i],tint=if(isActive)selected else ink,modifier=Modifier.size(21.dp))
-      Spacer(Modifier.height(2.dp))
-      Text(labels[i],fontSize=if(ar)10.sp else 9.sp,fontWeight=FontWeight.Bold,color=if(isActive)selected else ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+      Icon(icons[i],labels[i],tint=if(isActive)selected else ink,modifier=Modifier.size(22.dp))
+      Spacer(Modifier.height(3.dp))
+      Text(labels[i],fontSize=if(ar)11.sp else 9.sp,fontWeight=FontWeight.ExtraBold,color=if(isActive)selected else ink,maxLines=1,overflow=TextOverflow.Ellipsis)
      }
     }
    }
@@ -705,8 +705,8 @@ private val SkyPale=Color(0xFFDDF4FF)
   val cassetteWidth=minOf(maxWidth-24.dp,440.dp)
   val cassetteHeight=cassetteWidth*(1054f/1492f)
   // Reserve the navigation dock without shrinking the existing waveform panel.
-  val eqHeight=((maxHeight+72.dp)*.113f).coerceIn(73.dp,104.dp)
-  val spacing=((maxHeight+72.dp)*.02f).coerceIn(10.dp,17.dp)
+  val eqHeight=((maxHeight+78.dp)*.113f).coerceIn(73.dp,104.dp)
+  val spacing=((maxHeight+78.dp)*.02f).coerceIn(10.dp,17.dp)
   val trayMin=(minBody-77.dp-cassetteHeight-eqHeight-spacing*2).coerceAtLeast(0.dp)
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min=minBody),
    horizontalAlignment=Alignment.CenterHorizontally){
