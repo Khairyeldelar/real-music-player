@@ -272,13 +272,21 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  CompositionLocalProvider(LocalLayoutDirection provides if(arabic) LayoutDirection.Rtl else LayoutDirection.Ltr){
  Scaffold(containerColor=if(page=="player"&&style==0)if(dark)Color(0xFF21475D)else Color(0xFFB0E6F7)else bg,topBar={if(page=="settings") SettingsHero(arabic,dark) else if(page!="home"&&page!="player")TopAppBar(title={Text(when(page){"favorites"->tr("المفضلة","Favorites");"search"->tr("بحث","Search");"queue"->tr("قائمة التشغيل الحالية","Current queue");"most_played"->tr("الأكثر تشغيلًا","Most played");"recently_added"->tr("المضاف مؤخرًا","Recently added");"lists"->tr("قوائمي","My lists");"privacy"->tr("سياسة الخصوصية","Privacy policy");"disclaimer"->tr("إخلاء المسؤولية","Disclaimer");"about"->tr("لمحة عن التطبيق","About the app");"developer"->tr("مطور التطبيق","Developer");else->tr("مكتبتي","Library")},fontWeight=FontWeight.Bold)},navigationIcon={IconButton(onClick={goBack()}){Icon(if(arabic)Icons.Default.ArrowForward else Icons.Default.ArrowBack,tr("رجوع","Back"))}},actions={if(page !in setOf("privacy","disclaimer","about","developer"))IconButton(onClick={page="search"}){Icon(Icons.Default.Search,tr("بحث","Search"))}})},bottomBar={
  Column(Modifier.fillMaxWidth().background(bg).navigationBarsPadding()){
+  // The compact transport is available on every non-player screen once a
+  // track is selected, including when playback is paused.
+  if(page!="player"&&current!=null){
+   CompactMusicTransport(playing,arabic,
+    previous={player?.seekToPreviousMediaItem()},
+    toggle={if(playing)player?.pause()else resumePlayback()},
+    next={player?.seekToNextMediaItem()})
+  }
   val activeDestination=when{
    page in setOf("privacy","disclaimer","about","developer")->"settings"
    page in setOf("queue","most_played","recently_added") || (page=="group"&&groupType=="lists")->"lists"
    page in listOf("songs","album","artist","folder","group","search")->"home"
    else->page
   }
-  Design7Navigation(activeDestination,arabic,dark,playing){destination->navigate(destination)}
+  Design7Navigation(activeDestination,arabic,dark){destination->navigate(destination)}
  }
  }){pad->
  val modifier=Modifier.padding(pad).fillMaxSize().padding(16.dp)
@@ -317,7 +325,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  "privacy","disclaimer","about","developer"->MusicInformationPage(page,arabic,dark,Modifier.padding(pad))
  }
  if(page=="player"){
-  val lift=with(LocalDensity.current){32.dp.toPx()}
+  val miniCenterInset=with(LocalDensity.current){27.dp.toPx()}
   val playerLayer=rememberGraphicsLayer()
   val freezeLayer=playerDragging||closingPlayerTo!=null||returningPlayer
   Box(Modifier.padding(pad).fillMaxSize().then(dismissGesture)){
@@ -329,7 +337,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
     val scale=1f-collapse
     scaleX=scale
     scaleY=scale
-    translationY=(size.height+lift)*collapse
+    translationY=(size.height-miniCenterInset)*collapse
    }.drawWithContent{
     // Record the player once and replay the same display list while swiping.
     if(!freezeLayer||playerLayer.size==IntSize.Zero){
@@ -548,8 +556,8 @@ private object LocalCoverCache{
 }
 
 // Approved reference 4: four contiguous ivory keys on a raised aqua base,
-// with a raspberry player medallion and two live light trails.
-@Composable private fun Design7Navigation(active:String,ar:Boolean,dark:Boolean,playing:Boolean,onNavigate:(String)->Unit){
+// with a raspberry player medallion. Audio effects belong only to the mini player.
+@Composable private fun Design7Navigation(active:String,ar:Boolean,dark:Boolean,onNavigate:(String)->Unit){
  fun t(a:String,b:String)=if(ar)a else b
  val ink=if(dark)Color(0xFFF8F0E7)else Color(0xFF151718)
  val selected=if(dark)Color(0xFFFF9BBC)else Color(0xFFC1255A)
@@ -585,7 +593,6 @@ private object LocalCoverCache{
         Text(labels[i],fontSize=11.sp,fontWeight=FontWeight.ExtraBold,color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)
        }
       }
-      if(playing)PlayerWaveHalo(buttonSize,Modifier.requiredSize(buttonSize+13.dp))
      }
     }else{
      val shape=RoundedCornerShape(12.dp)
@@ -604,32 +611,85 @@ private object LocalCoverCache{
  }
 }
 
-// Design 4: two fluid light trails follow the actual spectrum around the
-// player destination. The entire animation leaves composition when paused.
-@Composable private fun PlayerWaveHalo(buttonSize:Dp,modifier:Modifier){
- val frame by AudioFrames.frames.collectAsState()
- val phase by rememberInfiniteTransition(label="dock-wave").animateFloat(0f,(2*PI).toFloat(),
-  infiniteRepeatable(tween(1800,easing=LinearEasing),RepeatMode.Restart),label="wave-phase")
- Canvas(modifier){
-  val energy=frame.bands.average().toFloat().let{if(it.isFinite())it.coerceIn(0f,1f)else 0f}
-  val outer=minOf(size.width,size.height)/2f
-  val base=buttonSize.toPx()/2f+2.dp.toPx()
-  val amplitude=minOf(3.3.dp.toPx(),(outer-base-1.dp.toPx()).coerceAtLeast(.5f))
-  fun outline(index:Int):Path=Path().apply{
-   for(i in 0..96){
-    val a=(i/96f*2*PI).toFloat()
-    val band=frame.bands.getOrElse((i%96)*frame.bands.size/96){0f}.coerceIn(0f,1f)
-    val pulse=(sin(a*3f+phase+index*1.8f)*.55f+sin(a*5f-phase*2f+index)*.24f+band*.45f)
-    val radius=base+amplitude*(.50f+pulse*(.35f+energy*.55f))+(index*.8f).dp.toPx()
-    val x=center.x+cos(a)*radius;val y=center.y+sin(a)*radius
-    if(i==0)moveTo(x,y)else lineTo(x,y)
+// Final compact design: old blue/rose S-seam, only three transport controls.
+// The reserved 54dp region keeps the library clear of the moving waveform.
+@Composable private fun CompactMusicTransport(playing:Boolean,ar:Boolean,previous:()->Unit,toggle:()->Unit,next:()->Unit){
+ fun t(a:String,b:String)=if(ar)a else b
+ BoxWithConstraints(Modifier.fillMaxWidth().height(54.dp),contentAlignment=Alignment.Center){
+  val width=(maxWidth*.42f).coerceIn(138.dp,178.dp)
+  val capsule=RoundedCornerShape(24.dp)
+  if(playing)CompactTransportWaves(Modifier.width(width+4.dp).height(54.dp))
+  Box(Modifier.width(width).height(42.dp).shadow(5.dp,capsule).clip(capsule)){
+   Canvas(Modifier.fillMaxSize()){
+    val w=size.width;val h=size.height
+    drawRect(Brush.verticalGradient(listOf(Color(0xFFFFF0F5),Color(0xFFFFD5E3),Color(0xFFF8ABC9))))
+    val blue=Path().apply{
+     moveTo(0f,0f);lineTo(w*.68f,0f)
+     cubicTo(w*.58f,h*.02f,w*.54f,h*.47f,w*.47f,h*.70f)
+     cubicTo(w*.42f,h*.94f,w*.37f,h,w*.29f,h)
+     lineTo(0f,h);close()
+    }
+    drawPath(blue,Brush.verticalGradient(listOf(Color(0xFFE0F9FF),Color(0xFFACE8F8),Color(0xFF57BDD9))))
+    val seam=Path().apply{
+     moveTo(w*.68f,0f)
+     cubicTo(w*.58f,h*.02f,w*.54f,h*.47f,w*.47f,h*.70f)
+     cubicTo(w*.42f,h*.94f,w*.37f,h,w*.29f,h)
+    }
+    drawPath(seam,Color.White.copy(alpha=.92f),style=androidx.compose.ui.graphics.drawscope.Stroke(1.3.dp.toPx()))
    }
-   close()
+   CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){
+    Row(Modifier.fillMaxSize().border(1.4.dp,Color.White.copy(alpha=.94f),capsule).padding(horizontal=4.dp),
+     verticalAlignment=Alignment.CenterVertically){
+     Box(Modifier.weight(1f).fillMaxHeight().clickable(onClick=previous),contentAlignment=Alignment.Center){
+      Icon(Icons.Default.SkipPrevious,t("الأغنية السابقة","Previous track"),tint=Color(0xFF075477),modifier=Modifier.size(25.dp))
+     }
+     Box(Modifier.size(36.dp).shadow(3.dp,CircleShape).clip(CircleShape)
+      .background(Brush.verticalGradient(listOf(Color(0xFFAFF2FF),Color(0xFF26C8EC),Color(0xFF009DC1))))
+      .border(1.2.dp,Color(0xFFF1FDFF),CircleShape).clickable(onClick=toggle),contentAlignment=Alignment.Center){
+      Icon(if(playing)Icons.Default.Pause else Icons.Default.PlayArrow,
+       t("تشغيل أو إيقاف","Play or pause"),tint=Color.White,modifier=Modifier.size(23.dp))
+     }
+     Box(Modifier.weight(1f).fillMaxHeight().clickable(onClick=next),contentAlignment=Alignment.Center){
+      Icon(Icons.Default.SkipNext,t("الأغنية التالية","Next track"),tint=Color(0xFF075477),modifier=Modifier.size(25.dp))
+     }
+    }
+   }
   }
-  listOf(Color(0xFF44DDFB),Color(0xFFFFF5D9)).forEachIndexed{index,tint->
-   val path=outline(index)
-   drawPath(path,tint.copy(alpha=.24f),style=androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx()))
-   drawPath(path,tint,style=androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+ }
+}
+
+// Two slim stereo ribbons hug the capsule rather than taking over the page.
+// The display responds to the same real spectrum as the full player.
+@Composable private fun CompactTransportWaves(modifier:Modifier){
+ val frame by AudioFrames.frames.collectAsState()
+ val phase by rememberInfiniteTransition(label="mini-wave").animateFloat(0f,(2*PI).toFloat(),
+  infiniteRepeatable(tween(1600,easing=LinearEasing),RepeatMode.Restart),label="mini-phase")
+ Canvas(modifier){
+  val bands=frame.bands
+  val half=(bands.size/2).coerceAtLeast(1)
+  var low=0f;var high=0f
+  for(i in bands.indices){
+   if(i<half)low+=bands[i].coerceIn(0f,1f)else high+=bands[i].coerceIn(0f,1f)
+  }
+  low/=half
+  high/=(bands.size-half).coerceAtLeast(1)
+  val gradient=Brush.horizontalGradient(colorStops=arrayOf(
+   0f to Color(0xFF15C6E9).copy(alpha=.25f),.12f to Color(0xFF00C6ED),
+   .50f to Color(0xFFFFCBDC),.88f to Color(0xFFF04A94),1f to Color(0xFFF04A94).copy(alpha=.25f)))
+  val edge=21.dp.toPx()
+  for(side in listOf(-1f,1f)){
+   val path=Path()
+   for(i in 0..48){
+    val t=i/48f
+    val envelope=sin(PI.toFloat()*t).coerceAtLeast(0f)
+    val lobes=sin(2f*PI.toFloat()*t).let{it*it}
+    val energy=if(t<.5f)low else high
+    val pulse=.65f+.35f*sin(phase+t*6f+side*.8f)
+    val rise=(.5f+lobes*(1.1f+2.8f*energy)*pulse)*envelope
+    val y=center.y+side*(edge+rise.dp.toPx())
+    if(i==0)path.moveTo(t*size.width,y)else path.lineTo(t*size.width,y)
+   }
+   drawPath(path,gradient,style=androidx.compose.ui.graphics.drawscope.Stroke(1.35.dp.toPx(),cap=StrokeCap.Round))
   }
  }
 }
