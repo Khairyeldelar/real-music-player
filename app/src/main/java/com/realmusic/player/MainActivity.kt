@@ -271,7 +271,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  MaterialTheme(colorScheme=if(dark)darkColorScheme(primary=accent,background=bg,surface=Color(0xFF302329))else lightColorScheme(primary=accent,background=bg,surface=Color.White)){
  CompositionLocalProvider(LocalLayoutDirection provides if(arabic) LayoutDirection.Rtl else LayoutDirection.Ltr){
  Scaffold(containerColor=if(page=="player"&&style==0)if(dark)Color(0xFF21475D)else Color(0xFFB0E6F7)else bg,topBar={if(page=="settings") SettingsHero(arabic,dark) else if(page!="home"&&page!="player")TopAppBar(title={Text(when(page){"favorites"->tr("المفضلة","Favorites");"search"->tr("بحث","Search");"queue"->tr("قائمة التشغيل الحالية","Current queue");"most_played"->tr("الأكثر تشغيلًا","Most played");"recently_added"->tr("المضاف مؤخرًا","Recently added");"lists"->tr("قوائمي","My lists");"privacy"->tr("سياسة الخصوصية","Privacy policy");"disclaimer"->tr("إخلاء المسؤولية","Disclaimer");"about"->tr("لمحة عن التطبيق","About the app");"developer"->tr("مطور التطبيق","Developer");else->tr("مكتبتي","Library")},fontWeight=FontWeight.Bold)},navigationIcon={IconButton(onClick={goBack()}){Icon(if(arabic)Icons.Default.ArrowForward else Icons.Default.ArrowBack,tr("رجوع","Back"))}},actions={if(page !in setOf("privacy","disclaimer","about","developer"))IconButton(onClick={page="search"}){Icon(Icons.Default.Search,tr("بحث","Search"))}})},bottomBar={
- Column(Modifier.fillMaxWidth().background(bg).navigationBarsPadding()){
+ Column(Modifier.fillMaxWidth().navigationBarsPadding()){
   // The compact transport is available on every non-player screen once a
   // track is selected, including when playback is paused.
   if(page!="player"&&current!=null){
@@ -298,9 +298,10 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   return
  }
  LazyColumn(Modifier.fillMaxSize()){items(tracks){s->Row(Modifier.fillMaxWidth().clickable{play(s,tracks)}.padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){SongArt(s,48.dp);Column(Modifier.weight(1f).padding(horizontal=12.dp)){Text(s.title,maxLines=1,fontWeight=FontWeight.SemiBold);Text(s.artist+" • "+time(s.duration),fontSize=12.sp,color=fg.copy(alpha=.65f))};TextButton(onClick={favorite(s)}){Text(if(s.id.toString() in fav)"♥" else "♡")};TextButton(onClick={selected=s;dialog="song"}){Text("⋮")}};HorizontalDivider(color=fg.copy(alpha=.08f))}}}
- Box(Modifier.fillMaxSize().background(bg)){
+ // No separate cream strip behind the dock: continue the active page color.
+ Box(Modifier.fillMaxSize().background(if(page=="player"&&style==0)if(dark)Color(0xFF193549)else Color(0xFF69BBDD)else bg)){
  when(if(page=="player")"home"else page){
- "home"->RaspberryHome(songs,current,playing,arabic,dark,Modifier.padding(pad),visibleTabs,libraryTab,fav,librarySort,
+ "home"->RaspberryHome(songs,current,playing,arabic,dark,Modifier.padding(pad).background(bg),visibleTabs,libraryTab,fav,librarySort,
   {libraryTab=it},{librarySort=it;prefs.edit().putInt("library_sort",it).apply()},
   {s,tracks->if(current?.id==s.id) page="player" else {play(s,tracks);page="home"}},
   {selected=it;dialog="song"},{page="search"},
@@ -567,7 +568,7 @@ private object LocalCoverCache{
  val icons=listOf(Icons.Default.Home,Icons.Default.QueueMusic,Icons.Default.MusicNote,Icons.Default.FavoriteBorder,Icons.Default.Settings)
  val ivory=if(dark)listOf(Color(0xFF665560),Color(0xFF4A3A46),Color(0xFF332932))else listOf(Color(0xFFFFFEF9),Color(0xFFF9F1E4),Color(0xFFEADBC6))
  BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=15.dp,vertical=3.dp).height(72.dp)){
-  val buttonSize=(maxWidth*.215f).coerceIn(56.dp,73.dp)
+  val buttonSize=(maxWidth*.205f).coerceIn(54.dp,67.dp)
   Box(Modifier.align(Alignment.Center).fillMaxWidth().height(62.dp)
    .shadow(5.dp,dock).clip(dock)
    .background(Brush.verticalGradient(if(dark)listOf(Color(0xFF9CDEEA),Color(0xFF438FA8),Color(0xFF22566C))else listOf(Color(0xFFC3F4FA),Color(0xFF81CFDB),Color(0xFF4BADC1),Color(0xFF2D879C))))
@@ -577,33 +578,39 @@ private object LocalCoverCache{
     .border(1.dp,Color(0xFF5099AB).copy(alpha=.55f),RoundedCornerShape(19.dp)))
   }
   Row(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal=5.dp),
-   horizontalArrangement=Arrangement.spacedBy((-1).dp),verticalAlignment=Alignment.CenterVertically){
+   horizontalArrangement=Arrangement.spacedBy(1.dp),verticalAlignment=Alignment.CenterVertically){
    keys.forEachIndexed{i,key->
     val isActive=active==key
     if(key=="player"){
-     Box(Modifier.width(buttonSize).height(72.dp).zIndex(1f),contentAlignment=Alignment.Center){
-      Box(Modifier.size(buttonSize).shadow(5.dp,CircleShape).clip(CircleShape)
-       .background(Brush.verticalGradient(listOf(Color(0xFFED6A91),Color(0xFFD64176),Color(0xFFC1275B),Color(0xFFA8204E))))
-       .border(1.4.dp,Color(0xFFF7A2BA),CircleShape)
-       .padding(2.dp).border(.7.dp,Color(0xFFAF2854),CircleShape)
-       .clickable{onNavigate(key)},contentAlignment=Alignment.Center){
-       Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-        Icon(icons[i],labels[i],tint=Color.White,modifier=Modifier.size(25.dp))
-        Spacer(Modifier.height(2.dp))
-        Text(labels[i],fontSize=11.sp,fontWeight=FontWeight.ExtraBold,color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)
+     Box(Modifier.width(buttonSize).height(72.dp),contentAlignment=Alignment.Center){
+      // A two-level molded bezel gives the music key the same physical depth
+      // as its neighboring ivory keys without any overlap or glowing ring.
+      Box(Modifier.size(buttonSize).shadow(3.dp,CircleShape).clip(CircleShape)
+       .background(Brush.verticalGradient(listOf(Color(0xFFFFB8D0),Color(0xFFD9507D),Color(0xFF9B1646))))
+       .border(1.dp,Brush.verticalGradient(listOf(Color(0xFFFFE8EF),Color(0xFF9F1B49))),CircleShape)
+       .clickable{onNavigate(key)}.padding(2.dp),contentAlignment=Alignment.Center){
+       Box(Modifier.fillMaxSize().clip(CircleShape)
+        .background(Brush.verticalGradient(listOf(Color(0xFFF56C99),Color(0xFFE13873),Color(0xFFC20C51),Color(0xFFA80C42))))
+        .border(.8.dp,Brush.verticalGradient(listOf(Color(0xFFFF9ABC),Color(0xFFB51B50))),CircleShape),
+        contentAlignment=Alignment.Center){
+        Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+         Icon(icons[i],labels[i],tint=Color.White,modifier=Modifier.size(22.dp))
+         Spacer(Modifier.height(2.dp))
+         Text(labels[i],fontSize=10.sp,fontWeight=FontWeight.ExtraBold,color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)
+        }
        }
       }
      }
     }else{
      val shape=RoundedCornerShape(12.dp)
-     Column(Modifier.weight(1f).height(52.dp).shadow(4.dp,shape).clip(shape)
+     Column(Modifier.weight(1f).height(52.dp).shadow(2.dp,shape).clip(shape)
       .background(Brush.verticalGradient(ivory))
       .border(1.4.dp,Brush.verticalGradient(if(dark)listOf(Color(0xFF8A7883),Color(0xFF342832))else listOf(Color(0xFFFFFFFF),Color(0xFFF7EEE0),Color(0xFFCCBFA9))),shape)
       .clickable{onNavigate(key)}.padding(horizontal=1.dp),
       horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-      Icon(icons[i],labels[i],tint=if(isActive)selected else ink,modifier=Modifier.size(22.dp))
+      Icon(icons[i],labels[i],tint=if(isActive)selected else ink,modifier=Modifier.size(19.dp))
       Spacer(Modifier.height(3.dp))
-      Text(labels[i],fontSize=if(ar)11.sp else 9.sp,fontWeight=FontWeight.ExtraBold,color=if(isActive)selected else ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+      Text(labels[i],fontSize=if(ar)10.sp else 9.sp,fontWeight=FontWeight.ExtraBold,color=if(isActive)selected else ink,maxLines=1,overflow=TextOverflow.Ellipsis)
      }
     }
    }
