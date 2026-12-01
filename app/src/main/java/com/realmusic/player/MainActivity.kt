@@ -398,7 +398,7 @@ private val Peach=Color(0xFFFFB49B)
    .shadow(5.dp,dock).clip(dock)
    .background(Brush.verticalGradient(if(dark)listOf(Color(0xFF66A9BD),Color(0xFF245A73))else listOf(Color(0xFFD5F9FF),Color(0xFF70CDE4),Color(0xFF43A7C1))))
    .border(1.5.dp,Color(0xFFB8F2FC),dock))
-  Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=4.dp,bottom=5.dp),
+  Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start=4.dp,end=4.dp,bottom=5.dp),
    horizontalArrangement=Arrangement.spacedBy(1.dp),verticalAlignment=Alignment.Bottom){
    keys.forEachIndexed{i,key->
     val isActive=active==key
