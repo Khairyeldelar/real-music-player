@@ -638,10 +638,26 @@ private val SkyPale=Color(0xFFDDF4FF)
      }
     }
    }
-   // Warm lower control tray, with a lightly rounded transition from the blue
-   // deck. All controls remain native and accessible.
-   Column(Modifier.fillMaxWidth().heightIn(min=trayMin).clip(RoundedCornerShape(topStart=26.dp,topEnd=26.dp))
-    .background(cream).padding(horizontal=14.dp,vertical=10.dp),horizontalAlignment=Alignment.CenterHorizontally){
+   // Design 13: a continuous blue-to-ivory surface, with a sculpted transport
+   // rail and a curved ivory edge revealing the blue deck at the bottom.
+   val lowerBlue=topColors.last()
+   val ivory=if(dark)Color(0xFF39313B)else Color(0xFFF8EDDE)
+   Box(Modifier.fillMaxWidth().heightIn(min=trayMin).background(lowerBlue)){
+    Canvas(Modifier.matchParentSize()){
+     val w=size.width;val h=size.height
+     val dip=minOf(30.dp.toPx(),h*.09f)
+     val surface=Path().apply{
+      moveTo(0f,0f);lineTo(w,0f);lineTo(w,h-dip)
+      quadraticBezierTo(w*.5f,h+dip*.65f,0f,h-dip);close()
+     }
+     drawPath(surface,Brush.verticalGradient(
+      colorStops=arrayOf(0f to lowerBlue,.13f to lerp(lowerBlue,ivory,.32f),
+       .30f to ivory,.65f to cream,1f to ivory),endY=h))
+     val edge=Path().apply{moveTo(0f,h-dip);quadraticBezierTo(w*.5f,h+dip*.65f,w,h-dip)}
+     drawPath(edge,Color.White.copy(alpha=if(dark).17f else .85f),style=androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()))
+    }
+    Column(Modifier.fillMaxWidth().heightIn(min=trayMin)
+     .padding(start=14.dp,end=14.dp,top=7.dp,bottom=36.dp),horizontalAlignment=Alignment.CenterHorizontally){
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){
      Row(Modifier.fillMaxWidth().height(43.dp),verticalAlignment=Alignment.CenterVertically){
       Text(time(pos),fontSize=12.sp,fontWeight=FontWeight.Bold,color=ink)
@@ -649,17 +665,21 @@ private val SkyPale=Color(0xFFDDF4FF)
        modifier=Modifier.weight(1f).padding(horizontal=8.dp),
        thumb={Box(Modifier.size(16.dp).shadow(2.dp,CircleShape).clip(CircleShape).background(berry).border(3.dp,Color.White,CircleShape))},
        track={state->Canvas(Modifier.fillMaxWidth().height(4.dp)){
-        drawRoundRect(Color(0xFFC8BFB8),cornerRadius=CornerRadius(size.height/2))
+        drawRoundRect(if(dark)Color(0xFF728A98)else Color(0xFF94BEC7),cornerRadius=CornerRadius(size.height/2))
         drawRoundRect(berry,size=Size(size.width*state.value.coerceIn(0f,1f),size.height),cornerRadius=CornerRadius(size.height/2))
        }})
       Text(time(duration),fontSize=12.sp,fontWeight=FontWeight.Bold,color=ink)
      }
-     Spacer(Modifier.height(6.dp))
-     Row(Modifier.fillMaxWidth().height(76.dp),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
+     Spacer(Modifier.height(10.dp))
+     val railShape=Design13RailShape
+     Row(Modifier.fillMaxWidth().height(104.dp).shadow(7.dp,railShape).clip(railShape)
+      .background(Brush.verticalGradient(if(dark)listOf(Color(0xFF554754),Color(0xFF3A303B))else listOf(Color(0xFFFFFCF5),Color(0xFFF2E3D1),Color(0xFFF9EEDF))))
+      .border(1.5.dp,Color.White.copy(alpha=if(dark).25f else .95f),railShape)
+      .padding(horizontal=5.dp),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
       IconButton(onClick=shuffleAction){Icon(Icons.Default.Shuffle,t("عشوائي","Shuffle"),tint=if(shuffle)SkyDeep else berry,modifier=Modifier.size(27.dp))}
       IconButton(onClick=prev){Icon(Icons.Default.SkipPrevious,t("السابق","Previous"),tint=ink,modifier=Modifier.size(30.dp))}
-      Box(Modifier.size(70.dp).shadow(7.dp,CircleShape).clip(CircleShape)
-       .background(Brush.verticalGradient(listOf(Color(0xFFE65C8B),Color(0xFFC22B5D),Color(0xFF9F1C46))))
+      Box(Modifier.size(76.dp).shadow(7.dp,CircleShape).clip(CircleShape)
+       .background(Brush.verticalGradient(listOf(Color(0xFFEF3981),Color(0xFFC7084F),Color(0xFF9B0038))))
        .border(1.dp,Color(0xFFFFA8C5),CircleShape).clickable(onClick=toggle),contentAlignment=Alignment.Center){
        Icon(if(playing)Icons.Default.Pause else Icons.Default.PlayArrow,t("تشغيل أو إيقاف","Play or pause"),tint=Color.White,modifier=Modifier.size(37.dp))
       }
@@ -667,15 +687,50 @@ private val SkyPale=Color(0xFFDDF4FF)
       IconButton(onClick=repeatAction){Icon(if(repeat==2)Icons.Default.RepeatOne else Icons.Default.Repeat,t("تكرار","Repeat"),tint=if(repeat!=0)SkyDeep else berry,modifier=Modifier.size(27.dp))}
      }
     }
-    Spacer(Modifier.height(13.dp))
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically){
-     CassetteUtility(Icons.Default.Bedtime,t("مؤقت النوم","Sleep timer"),Modifier.weight(1f),dark,timer)
-     CassetteUtility(Icons.Default.QueueMusic,t("قائمة التشغيل","Queue"),Modifier.weight(1f),dark,queue)
-     CassetteUtility(if(favorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,t("المفضلة","Favorite"),Modifier.weight(1f),dark,fav)
+    Spacer(Modifier.height(19.dp))
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){
+     Row(Modifier.fillMaxWidth().height(64.dp),verticalAlignment=Alignment.CenterVertically){
+      Design13Utility(if(favorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,t("المفضلة","Favorite"),Modifier.weight(1f),ink,berry,fav)
+      Box(Modifier.width(1.dp).height(42.dp).background(ink.copy(alpha=.18f)))
+      Design13Utility(Icons.Default.QueueMusic,t("قائمة التشغيل","Queue"),Modifier.weight(1f),ink,ink,queue)
+      Box(Modifier.width(1.dp).height(42.dp).background(ink.copy(alpha=.18f)))
+      Design13Utility(Icons.Default.Bedtime,t("مؤقت النوم","Sleep timer"),Modifier.weight(1f),ink,berry,timer)
+     }
     }
-    Spacer(Modifier.height(14.dp))
+    }
    }
   }
+ }
+}
+
+private val Design13RailShape=object:Shape{
+ override fun createOutline(size:Size,layoutDirection:LayoutDirection,density:Density):Outline{
+  val w=size.width;val h=size.height
+  val path=Path().apply{
+   moveTo(w*.12f,h*.18f)
+   cubicTo(w*.02f,h*.18f,0f,h*.31f,0f,h*.50f)
+   cubicTo(0f,h*.69f,w*.02f,h*.82f,w*.12f,h*.82f)
+   lineTo(w*.31f,h*.82f)
+   cubicTo(w*.40f,h*.82f,w*.42f,h*.99f,w*.50f,h*.99f)
+   cubicTo(w*.58f,h*.99f,w*.60f,h*.82f,w*.69f,h*.82f)
+   lineTo(w*.88f,h*.82f)
+   cubicTo(w*.98f,h*.82f,w,h*.69f,w,h*.50f)
+   cubicTo(w,h*.31f,w*.98f,h*.18f,w*.88f,h*.18f)
+   lineTo(w*.69f,h*.18f)
+   cubicTo(w*.60f,h*.18f,w*.58f,h*.01f,w*.50f,h*.01f)
+   cubicTo(w*.42f,h*.01f,w*.40f,h*.18f,w*.31f,h*.18f)
+   close()
+  }
+  return Outline.Generic(path)
+ }
+}
+
+@Composable private fun Design13Utility(icon:androidx.compose.ui.graphics.vector.ImageVector,label:String,modifier:Modifier,ink:Color,tint:Color,action:()->Unit){
+ Column(modifier.fillMaxHeight().clickable(onClick=action).padding(horizontal=3.dp),
+  horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+  Icon(icon,label,tint=tint,modifier=Modifier.size(26.dp))
+  Spacer(Modifier.height(5.dp))
+  Text(label,color=ink,fontSize=11.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
  }
 }
 
