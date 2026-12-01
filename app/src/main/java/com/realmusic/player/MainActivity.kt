@@ -337,7 +337,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
     }
     drawLayer(playerLayer)
    }){
-   FloatingPlayer(current,playing,pos,duration,visual,wave,style,dark,arabic,current?.id?.toString()?.let{it in fav}==true,player?.shuffleModeEnabled==true,player?.repeatMode?:0,Modifier.fillMaxSize(),{navigate("home")},{navigate("settings")},{navigate("lists")},{current?.let{favorite(it)}},{if(playing)player?.pause()else if(current!=null)resumePlayback()else if(songs.isNotEmpty())play(songs.first(),songs)else navigate("home")},{player?.seekToPreviousMediaItem()},{player?.seekToNextMediaItem()},{player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled}},{player?.let{it.repeatMode=(it.repeatMode+1)%3}},{player?.seekTo((it*duration).toLong())},{dialog="timer"},{dialog="waves"},{navigate("search")},playerDragging||closingPlayerTo!=null||returningPlayer)
+   FloatingPlayer(current,playing,pos,duration,visual,wave,style,dark,arabic,current?.id?.toString()?.let{it in fav}==true,player?.shuffleModeEnabled==true,player?.repeatMode?:0,Modifier.fillMaxSize(),{navigate("home")},{navigate("settings")},{navigate("lists")},{current?.let{favorite(it)}},{if(playing)player?.pause()else if(current!=null)resumePlayback()else if(songs.isNotEmpty())play(songs.first(),songs)else navigate("home")},{player?.seekToPreviousMediaItem()},{player?.seekToNextMediaItem()},{player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled}},{player?.let{it.repeatMode=(it.repeatMode+1)%3}},{player?.seekTo((it*duration).toLong())},{dialog="timer"},{},{navigate("search")},playerDragging||closingPlayerTo!=null||returningPlayer)
    }
   }
  }
@@ -884,7 +884,7 @@ private val SkyPale=Color(0xFFDDF4FF)
      .border(1.3.dp,Color.White,eqShape).padding(5.dp),contentAlignment=Alignment.Center){
      Box(Modifier.fillMaxSize().clip(RoundedCornerShape(13.dp))
       .background(Brush.verticalGradient(listOf(panel,cream))).border(1.dp,Color.White.copy(alpha=.8f),RoundedCornerShape(13.dp))
-      .clickable(onClick=waves).padding(horizontal=9.dp,vertical=7.dp),contentAlignment=Alignment.Center){
+      .padding(horizontal=9.dp,vertical=7.dp),contentAlignment=Alignment.Center){
       if(wave==0)CassetteSpectrum(visual,playing,Modifier.fillMaxSize(),motionPaused)
       else LiveMusicWave(visual&&playing,wave,SkyDeep,motionPaused)
      }
@@ -1202,8 +1202,8 @@ private fun cassetteAlbumWave(w:Float,h:Float)=Path().apply{
       }
      }
      Spacer(Modifier.height(6.dp))
-     if(wave==0)SkySpectrum(samples,playing,Modifier.fillMaxWidth().height(spectrumHeight).clickable(onClick=waves))
-     else Box(Modifier.fillMaxWidth().height(spectrumHeight).clickable(onClick=waves),contentAlignment=Alignment.Center){WaveView(samples,wave,Color(0xFFFFD3E4))}
+     if(wave==0)SkySpectrum(samples,playing,Modifier.fillMaxWidth().height(spectrumHeight))
+     else Box(Modifier.fillMaxWidth().height(spectrumHeight),contentAlignment=Alignment.Center){WaveView(samples,wave,Color(0xFFFFD3E4))}
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){
      Column(Modifier.fillMaxWidth().height(controlHeight).padding(horizontal=14.dp,vertical=12.dp),
