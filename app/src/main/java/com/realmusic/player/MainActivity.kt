@@ -1011,7 +1011,7 @@ private object LocalCoverCache{
    drawLine(if(dark)Color(0xFF5A4952)else Color(0xFFE9DDD0),Offset(0f,.5.dp.toPx()),Offset(w,.5.dp.toPx()),strokeWidth=.6.dp.toPx())
    drawPath(contour,cyan,style=androidx.compose.ui.graphics.drawscope.Stroke(width=2.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
   }
-  Row(Modifier.fillMaxSize().padding(horizontal=6.dp,bottom=8.dp),verticalAlignment=Alignment.Top){
+  Row(Modifier.fillMaxSize().padding(start=6.dp,end=6.dp,bottom=8.dp),verticalAlignment=Alignment.Top){
    keys.forEachIndexed{i,key->
     val isActive=active==key
     Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).clickable{onNavigate(key)},
