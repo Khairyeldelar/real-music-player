@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.Dispatchers
@@ -97,9 +98,13 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  var playerDrag by remember{mutableFloatStateOf(0f)}
  var returningPlayer by remember{mutableStateOf(false)}
  var playerDragging by remember{mutableStateOf(false)}
+ var openingPlayer by remember{mutableStateOf(false)}
+ var openingSettle by remember{mutableIntStateOf(0)}
  val dragThresholdPx=with(LocalDensity.current){42.dp.toPx()}
+ val screenHeight=LocalConfiguration.current.screenHeightDp
+ val openingDistance=with(LocalDensity.current){(screenHeight-78).coerceAtLeast(240).dp.toPx()}
  fun navigate(destination:String){
-  if(closingPlayerTo!=null)return
+  if(closingPlayerTo!=null||openingPlayer)return
   if(page=="player"){
    returningPlayer=false
    playerDragging=false
@@ -115,7 +120,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   "group"->if(groupType=="lists")"lists"else "home"
   else->"home"
  })}
- BackHandler(enabled=page!="home"){goBack()}
+ BackHandler(enabled=page!="home"||openingPlayer){if(openingPlayer)openingSettle=-1 else goBack()}
  // Compose only redraws the player layer while dragging; no delayed tween
  // follows the finger. Animate only the release or back action.
  LaunchedEffect(closingPlayerTo,returningPlayer){
@@ -130,6 +135,56 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
    animate(initialValue=playerDrag,targetValue=0f,
     animationSpec=tween(110,easing=FastOutSlowInEasing)){value,_->playerDrag=value}
    returningPlayer=false
+  }
+ }
+ // Opening uses the same collapse fraction in reverse. Keep the source
+ // page and floating controls composed until the finger releases.
+ LaunchedEffect(openingSettle){
+  if(openingSettle!=0){
+   val shouldOpen=openingSettle==1
+   animate(initialValue=playerDrag,targetValue=if(shouldOpen)0f else 1f,
+    animationSpec=tween(if(shouldOpen)160 else 110,easing=LinearOutSlowInEasing)){value,_->playerDrag=value}
+   if(shouldOpen)page="player"
+   openingPlayer=false
+   openingSettle=0
+   playerDrag=0f
+  }
+ }
+ val miniSwipeGesture=Modifier.pointerInput(page,openingDistance,dragThresholdPx){
+  if(page!="player")awaitEachGesture{
+   val down=awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
+   if(openingPlayer||closingPlayerTo!=null)return@awaitEachGesture
+   val slop=viewConfiguration.touchSlop
+   var claimed=false
+   try{
+    while(true){
+     val event=awaitPointerEvent(PointerEventPass.Initial)
+     if(openingSettle!=0)break
+     val change=event.changes.firstOrNull{it.id==down.id}?:break
+     if(!change.pressed){
+      if(claimed){
+       change.consume()
+       openingSettle=if((1f-playerDrag)*openingDistance>=dragThresholdPx)1 else -1
+      }
+      break
+     }
+     val delta=change.position-down.position
+     if(!claimed){
+      if(delta.y>slop || abs(delta.x)>slop&&abs(delta.x)>abs(delta.y))break
+      if(delta.y< -slop && -delta.y>abs(delta.x)){
+       claimed=true
+       playerDrag=1f
+       openingPlayer=true
+      }
+     }
+     if(claimed){
+      change.consume()
+      playerDrag=(1f+delta.y/openingDistance).coerceIn(0f,1f)
+     }
+    }
+   }finally{
+    if(claimed&&openingPlayer&&openingSettle==0)openingSettle=-1
+   }
   }
  }
  // The pointer listener lives on the stationary viewport, NOT on the
@@ -338,10 +393,10 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   {visual=it;prefs.edit().putBoolean("live_spectrum_v2",it).apply()},scan,{dialog="timer"},{navigate(it)})
  "privacy","disclaimer","about","developer"->MusicInformationPage(page,arabic,dark,Modifier.padding(pad))
  }
- if(page=="player"){
+ if(page=="player"||openingPlayer){
   val miniCenterInset=with(LocalDensity.current){27.dp.toPx()}
   val playerLayer=rememberGraphicsLayer()
-  val freezeLayer=playerDragging||closingPlayerTo!=null||returningPlayer
+  val freezeLayer=openingPlayer||playerDragging||closingPlayerTo!=null||returningPlayer
   Box(Modifier.padding(pad).fillMaxSize().then(dismissGesture)){
    Box(Modifier.fillMaxSize().graphicsLayer{
     val collapse=playerDrag.coerceIn(0f,1f)
@@ -359,7 +414,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
     }
     drawLayer(playerLayer)
    }){
-   FloatingPlayer(current,playing,pos,duration,visual,wave,style,dark,arabic,current?.id?.toString()?.let{it in fav}==true,player?.shuffleModeEnabled==true,player?.repeatMode?:0,Modifier.fillMaxSize(),{navigate("home")},{navigate("settings")},{navigate("lists")},{current?.let{favorite(it)}},{if(playing)player?.pause()else if(current!=null)resumePlayback()else if(songs.isNotEmpty())play(songs.first(),songs)else navigate("home")},{player?.seekToPreviousMediaItem()},{player?.seekToNextMediaItem()},{player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled}},{player?.let{it.repeatMode=(it.repeatMode+1)%3}},{player?.seekTo((it*duration).toLong())},{dialog="timer"},{},{navigate("search")},playerDragging||closingPlayerTo!=null||returningPlayer)
+   FloatingPlayer(current,playing,pos,duration,visual,wave,style,dark,arabic,current?.id?.toString()?.let{it in fav}==true,player?.shuffleModeEnabled==true,player?.repeatMode?:0,Modifier.fillMaxSize(),{navigate("home")},{navigate("settings")},{navigate("lists")},{current?.let{favorite(it)}},{if(playing)player?.pause()else if(current!=null)resumePlayback()else if(songs.isNotEmpty())play(songs.first(),songs)else navigate("home")},{player?.seekToPreviousMediaItem()},{player?.seekToNextMediaItem()},{player?.let{it.shuffleModeEnabled=!it.shuffleModeEnabled}},{player?.let{it.repeatMode=(it.repeatMode+1)%3}},{player?.seekTo((it*duration).toLong())},{dialog="timer"},{},{navigate("search")},openingPlayer||playerDragging||closingPlayerTo!=null||returningPlayer)
    }
   }
  }
@@ -369,15 +424,16 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  if(current!=null&&(page!="player"||playerDragging||closingPlayerTo!=null||returningPlayer)){
   Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
    .padding(bottom=pad.calculateBottomPadding()).zIndex(2f).graphicsLayer{
-    val reveal=if(page=="player")((playerDrag-.70f)/.30f).coerceIn(0f,1f)else 1f
+    val reveal=if(page=="player"||openingPlayer)((playerDrag-.70f)/.30f).coerceIn(0f,1f)else 1f
     alpha=reveal
-    scaleX=.72f+.28f*reveal
-    scaleY=.72f+.28f*reveal
+    // Do not scale the touch coordinates while an upward gesture is active.
+    scaleX=if(openingPlayer)1f else .72f+.28f*reveal
+    scaleY=scaleX
    },contentAlignment=Alignment.Center){
    CompactMusicTransport(playing,arabic,
     previous={player?.seekToPreviousMediaItem()},
     toggle={if(playing)player?.pause()else resumePlayback()},
-    next={player?.seekToNextMediaItem()})
+    next={player?.seekToNextMediaItem()},swipeGesture=miniSwipeGesture)
   }
  }
  }
@@ -798,13 +854,13 @@ private object LocalCoverCache{
 
 // Final compact design: old blue/rose S-seam, only three transport controls.
 // The 54dp transparent overlay draws only its capsule and audio ribbons.
-@Composable private fun CompactMusicTransport(playing:Boolean,ar:Boolean,previous:()->Unit,toggle:()->Unit,next:()->Unit){
+@Composable private fun CompactMusicTransport(playing:Boolean,ar:Boolean,previous:()->Unit,toggle:()->Unit,next:()->Unit,swipeGesture:Modifier=Modifier){
  fun t(a:String,b:String)=if(ar)a else b
  BoxWithConstraints(Modifier.fillMaxWidth().height(54.dp),contentAlignment=Alignment.Center){
   val width=(maxWidth*.42f).coerceIn(138.dp,178.dp)
   val capsule=RoundedCornerShape(24.dp)
   if(playing)CompactTransportWaves(Modifier.width(width+4.dp).height(54.dp))
-  Box(Modifier.width(width).height(42.dp).shadow(5.dp,capsule).clip(capsule)){
+  Box(Modifier.width(width).height(42.dp).then(swipeGesture).shadow(5.dp,capsule).clip(capsule)){
    Canvas(Modifier.fillMaxSize()){
     val w=size.width;val h=size.height
     drawRect(Brush.verticalGradient(listOf(Color(0xFFFFF0F5),Color(0xFFFFD5E3),Color(0xFFF8ABC9))))
