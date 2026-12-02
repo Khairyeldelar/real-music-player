@@ -406,7 +406,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
    page in listOf("songs","album","artist","folder","group","search")->"home"
    else->page
   }
-  Design7Navigation(activeDestination,arabic,dark){destination->navigate(destination)}
+  Design7Navigation(activeDestination,arabic,dark){destination->navigate(if(page=="player"&&destination=="lists")"queue"else destination)}
  }
  }){pad->
  val modifier=Modifier.padding(pad).fillMaxSize().padding(16.dp)
@@ -503,7 +503,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
     }
     drawLayer(playerLayer)
    }){
-   FloatingPlayer(current,playing,pos,duration,visual,wave,style,dark,arabic,current?.id?.toString()?.let{it in fav}==true,shuffleEnabled,repeatMode,Modifier.fillMaxSize(),{navigate("home")},{navigate("settings")},{navigate("lists")},{current?.let{favorite(it)}},{if(playing)player?.pause()else if(current!=null)resumePlayback()else if(songs.isNotEmpty())play(songs.first(),songs)else navigate("home")},{player?.seekToPreviousMediaItem()},{player?.seekToNextMediaItem()},{toggleShuffle()},{cycleRepeat()},{player?.seekTo((it*duration).toLong())},{dialog="timer"},{},{navigate("search")},openingPlayer||playerDragging||closingPlayerTo!=null||returningPlayer)
+   FloatingPlayer(current,playing,pos,duration,visual,wave,style,dark,arabic,current?.id?.toString()?.let{it in fav}==true,shuffleEnabled,repeatMode,Modifier.fillMaxSize(),{navigate("home")},{navigate("settings")},{navigate("queue")},{current?.let{favorite(it)}},{if(playing)player?.pause()else if(current!=null)resumePlayback()else if(songs.isNotEmpty())play(songs.first(),songs)else navigate("home")},{player?.seekToPreviousMediaItem()},{player?.seekToNextMediaItem()},{toggleShuffle()},{cycleRepeat()},{player?.seekTo((it*duration).toLong())},{dialog="timer"},{},{navigate("search")},openingPlayer||playerDragging||closingPlayerTo!=null||returningPlayer)
    }
   }
  }
@@ -1503,12 +1503,17 @@ private val SkyPale=Color(0xFFDDF4FF)
    horizontalAlignment=Alignment.CenterHorizontally){
    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){
     Row(Modifier.fillMaxWidth().height(60.dp),verticalAlignment=Alignment.CenterVertically){
-     IconButton(onClick=back){Icon(Icons.Default.ArrowBack,t("رجوع","Back"),tint=ink)}
+     Row(Modifier.width(80.dp),verticalAlignment=Alignment.CenterVertically){
+      PlayerFavoriteButton(song!=null,favorite,ar,ink,berry,fav)
+      IconButton(onClick=search,modifier=Modifier.size(36.dp)){Icon(Icons.Default.Search,t("بحث","Search"),tint=ink,modifier=Modifier.size(21.dp))}
+     }
      Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){
       Text(t("المشغل","Now playing"),fontSize=22.sp,fontWeight=FontWeight.ExtraBold,color=ink)
-      Text("Real Music Player",fontSize=12.sp,fontWeight=FontWeight.Medium,color=ink)
+      Text("Real Music Player",fontSize=12.sp,fontWeight=FontWeight.Medium,color=ink,maxLines=1)
      }
-     IconButton(onClick=search){Icon(Icons.Default.Search,t("بحث","Search"),tint=ink)}
+     Box(Modifier.width(80.dp),contentAlignment=Alignment.CenterEnd){
+      IconButton(onClick=back){Icon(Icons.Default.KeyboardArrowDown,t("رجوع","Back"),tint=ink)}
+     }
     }
    }
    Spacer(Modifier.height(gap))
@@ -1919,7 +1924,13 @@ private fun cassetteAlbumWave(w:Float,h:Float)=Path().apply{
  val motion=rememberInfiniteTransition(label="cover")
  val float by motion.animateFloat(-5f,5f,infiniteRepeatable(tween(1800,easing=FastOutSlowInEasing),RepeatMode.Reverse),label="float")
  Column(modifier.fillMaxSize().background(Brush.verticalGradient(bg)).verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=8.dp),horizontalAlignment=Alignment.CenterHorizontally){
- Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=back){Icon(Icons.Default.KeyboardArrowDown,t("رجوع","Back"),tint=ink)};Text(t("المشغل","Now playing"),Modifier.weight(1f),fontWeight=FontWeight.SemiBold,textAlign=androidx.compose.ui.text.style.TextAlign.Center,color=ink);Spacer(Modifier.width(48.dp))}
+ CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){
+  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+   PlayerFavoriteButton(song!=null,favorite,ar,ink,if(dark)Color(0xFFFF9CBD)else Raspberry,fav)
+   Text(t("المشغل","Now playing"),Modifier.weight(1f),fontWeight=FontWeight.SemiBold,textAlign=androidx.compose.ui.text.style.TextAlign.Center,color=ink)
+   IconButton(onClick=back){Icon(Icons.Default.KeyboardArrowDown,t("رجوع","Back"),tint=ink)}
+  }
+ }
  Box(Modifier.fillMaxWidth().height(282.dp),contentAlignment=Alignment.Center){
  Canvas(Modifier.fillMaxSize()){val path=Path();path.moveTo(0f,size.height*.43f);path.cubicTo(size.width*.25f,size.height*.12f,size.width*.70f,size.height*.82f,size.width,size.height*.38f);path.lineTo(size.width,size.height*.63f);path.cubicTo(size.width*.65f,size.height*.95f,size.width*.25f,size.height*.25f,0f,size.height*.67f);path.close();drawPath(path,Brush.horizontalGradient(listOf(Pink.copy(alpha=.24f),Peach.copy(alpha=.12f),Orange.copy(alpha=.24f))))}
  Box(Modifier.align(Alignment.BottomCenter).padding(bottom=17.dp).width(158.dp).height(17.dp).background(Brush.radialGradient(listOf(Pink.copy(alpha=.28f),Color.Transparent)),CircleShape))
@@ -1933,6 +1944,13 @@ private fun cassetteAlbumWave(w:Float,h:Float)=Path().apply{
  CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){Slider(value=if(duration>0)(pos.toFloat()/duration).coerceIn(0f,1f)else 0f,onValueChange=seek,enabled=duration>0,colors=SliderDefaults.colors(thumbColor=Pink,activeTrackColor=Orange,inactiveTrackColor=Peach.copy(alpha=.4f)));Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text(time(pos),color=ink,fontSize=12.sp);Text(time(duration),color=ink,fontSize=12.sp)}
  Spacer(Modifier.height(16.dp));Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){PlayerKey(Icons.Default.Shuffle,t("عشوائي","Shuffle"),panel,if(shuffle)Pink else ink,shuffleAction);PlayerKey(Icons.Default.SkipPrevious,t("السابق","Previous"),panel,ink,prev);Box(Modifier.size(72.dp).shadow(9.dp,CircleShape).clip(CircleShape).background(Brush.verticalGradient(listOf(Orange,Pink))).clickable(onClick=toggle),contentAlignment=Alignment.Center){Icon(if(playing)Icons.Default.Pause else Icons.Default.PlayArrow,t("تشغيل أو إيقاف","Play or pause"),tint=Color.White,modifier=Modifier.size(36.dp))};PlayerKey(Icons.Default.SkipNext,t("التالي","Next"),panel,ink,next);PlayerKey(if(repeat==Player.REPEAT_MODE_ONE)Icons.Default.RepeatOne else Icons.Default.Repeat,t("تكرار","Repeat"),panel,if(repeat!=0)Pink else ink,repeatAction)}}
  Spacer(Modifier.height(16.dp))
+ }
+}
+@Composable private fun PlayerFavoriteButton(hasSong:Boolean,selected:Boolean,ar:Boolean,ink:Color,accent:Color,onClick:()->Unit){
+ IconButton(onClick=onClick,enabled=hasSong,modifier=Modifier.size(44.dp)){
+  Icon(if(selected)Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+   if(selected){if(ar)"إزالة من المفضلة" else "Remove from favorites"}else{if(ar)"إضافة للمفضلة" else "Add to favorites"},
+   tint=if(!hasSong)ink.copy(alpha=.38f)else if(selected)accent else ink,modifier=Modifier.size(25.dp))
  }
 }
 @Composable private fun PlayerKey(icon:androidx.compose.ui.graphics.vector.ImageVector,label:String,panel:Color,tint:Color,action:()->Unit){Box(Modifier.size(46.dp).shadow(4.dp,CircleShape).clip(CircleShape).background(panel).clickable(onClick=action),contentAlignment=Alignment.Center){Icon(icon,label,tint=tint,modifier=Modifier.size(23.dp))}}
