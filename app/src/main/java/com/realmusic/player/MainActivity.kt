@@ -111,7 +111,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  var openingSettle by remember{mutableIntStateOf(0)}
  val dragThresholdPx=with(LocalDensity.current){42.dp.toPx()}
  val screenHeight=LocalConfiguration.current.screenHeightDp
- val openingDistance=with(LocalDensity.current){(screenHeight-78).coerceAtLeast(240).dp.toPx()}
+ val openingDistance=with(LocalDensity.current){(screenHeight-76).coerceAtLeast(240).dp.toPx()}
  fun navigate(destination:String){
   if(closingPlayerTo!=null||openingPlayer)return
   if(page=="player"){
@@ -876,61 +876,45 @@ private object LocalCoverCache{
  }
 }
 
-// Approved reference 4: four contiguous ivory keys on a raised aqua base,
-// with a raspberry player medallion. Audio effects belong only to the mini player.
+// Approved navigation 1: a single light ivory pill, with an unframed
+// raspberry music button. Audio effects remain on the floating transport.
 @Composable private fun Design7Navigation(active:String,ar:Boolean,dark:Boolean,onNavigate:(String)->Unit){
  fun t(a:String,b:String)=if(ar)a else b
- val ink=if(dark)Color(0xFFF8F0E7)else Color(0xFF151718)
+ val ink=if(dark)Color(0xFFF8F0E7)else Color(0xFF192321)
  val selected=if(dark)Color(0xFFFF9BBC)else Color(0xFFC1255A)
- val dock=RoundedCornerShape(22.dp)
+ val dock=RoundedCornerShape(30.dp)
  val keys=listOf("home","lists","player","favorites","settings")
  val labels=listOf(t("الرئيسية","Home"),t("قوائمي","My lists"),t("المشغل","Player"),t("المفضلة","Favorites"),t("المزيد","More"))
  val icons=listOf(Icons.Default.Home,Icons.Default.QueueMusic,Icons.Default.MusicNote,Icons.Default.FavoriteBorder,Icons.Default.Settings)
- val ivory=if(dark)listOf(Color(0xFF665560),Color(0xFF4A3A46),Color(0xFF332932))else listOf(Color(0xFFFFFEF9),Color(0xFFF9F1E4),Color(0xFFEADBC6))
- BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=15.dp,vertical=3.dp).height(72.dp)){
-  val buttonSize=(maxWidth*.205f).coerceIn(54.dp,67.dp)
-  Box(Modifier.align(Alignment.Center).fillMaxWidth().height(62.dp)
-   .shadow(5.dp,dock).clip(dock)
-   .background(Brush.verticalGradient(if(dark)listOf(Color(0xFF9CDEEA),Color(0xFF438FA8),Color(0xFF22566C))else listOf(Color(0xFFC3F4FA),Color(0xFF81CFDB),Color(0xFF4BADC1),Color(0xFF2D879C))))
-   .border(1.5.dp,Color(0xFF9FE5EF),dock).padding(3.dp)){
-   Box(Modifier.fillMaxSize().clip(RoundedCornerShape(19.dp))
-    .background(Brush.verticalGradient(listOf(Color(0xFFACEDF3).copy(alpha=.65f),Color(0xFF429EAF).copy(alpha=.5f))))
-    .border(1.dp,Color(0xFF5099AB).copy(alpha=.55f),RoundedCornerShape(19.dp)))
-  }
+ val ivory=if(dark)listOf(Color(0xFF50414C),Color(0xFF382E39))else listOf(Color(0xFFFFFAF1),Color(0xFFF4E8D8))
+ BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp).height(68.dp)){
+  val buttonSize=(maxWidth*.19f).coerceIn(53.dp,64.dp)
+  Box(Modifier.align(Alignment.Center).fillMaxWidth().height(53.dp)
+   .shadow(3.dp,dock).clip(dock).background(Brush.verticalGradient(ivory))
+   .border(.8.dp,if(dark)Color(0xFF5D8293)else Color(0xFFA5DDE8),dock))
   Row(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal=5.dp),
    horizontalArrangement=Arrangement.spacedBy(1.dp),verticalAlignment=Alignment.CenterVertically){
    keys.forEachIndexed{i,key->
     val isActive=active==key
     if(key=="player"){
-     Box(Modifier.width(buttonSize).height(72.dp),contentAlignment=Alignment.Center){
-      // A two-level molded bezel gives the music key the same physical depth
-      // as its neighboring ivory keys without any overlap or glowing ring.
+     Box(Modifier.width(buttonSize).height(68.dp),contentAlignment=Alignment.Center){
       Box(Modifier.size(buttonSize).shadow(3.dp,CircleShape).clip(CircleShape)
-       .background(Brush.verticalGradient(listOf(Color(0xFFFFB8D0),Color(0xFFD9507D),Color(0xFF9B1646))))
-       .border(1.dp,Brush.verticalGradient(listOf(Color(0xFFFFE8EF),Color(0xFF9F1B49))),CircleShape)
-       .clickable{onNavigate(key)}.padding(2.dp),contentAlignment=Alignment.Center){
-       Box(Modifier.fillMaxSize().clip(CircleShape)
-        .background(Brush.verticalGradient(listOf(Color(0xFFF56C99),Color(0xFFE13873),Color(0xFFC20C51),Color(0xFFA80C42))))
-        .border(.8.dp,Brush.verticalGradient(listOf(Color(0xFFFF9ABC),Color(0xFFB51B50))),CircleShape),
-        contentAlignment=Alignment.Center){
-        Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-         Icon(icons[i],labels[i],tint=Color.White,modifier=Modifier.size(22.dp))
-         Spacer(Modifier.height(2.dp))
-         Text(labels[i],fontSize=10.sp,fontWeight=FontWeight.ExtraBold,color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)
-        }
+       .background(Brush.verticalGradient(listOf(Color(0xFFE94B7D),Color(0xFFCC2359),Color(0xFFB81A4B))))
+       .clickable{onNavigate(key)},contentAlignment=Alignment.Center){
+       Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+        Icon(icons[i],labels[i],tint=Color.White,modifier=Modifier.size(24.dp))
+        Spacer(Modifier.height(2.dp))
+        Text(labels[i],fontSize=10.sp,fontWeight=FontWeight.Bold,color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)
        }
       }
      }
     }else{
-     val shape=RoundedCornerShape(12.dp)
-     Column(Modifier.weight(1f).height(52.dp).shadow(2.dp,shape).clip(shape)
-      .background(Brush.verticalGradient(ivory))
-      .border(1.4.dp,Brush.verticalGradient(if(dark)listOf(Color(0xFF8A7883),Color(0xFF342832))else listOf(Color(0xFFFFFFFF),Color(0xFFF7EEE0),Color(0xFFCCBFA9))),shape)
+     Column(Modifier.weight(1f).height(51.dp).clip(RoundedCornerShape(24.dp))
       .clickable{onNavigate(key)}.padding(horizontal=1.dp),
       horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-      Icon(icons[i],labels[i],tint=if(isActive)selected else ink,modifier=Modifier.size(19.dp))
+      Icon(icons[i],labels[i],tint=if(isActive)selected else ink,modifier=Modifier.size(21.dp))
       Spacer(Modifier.height(3.dp))
-      Text(labels[i],fontSize=if(ar)10.sp else 9.sp,fontWeight=FontWeight.ExtraBold,color=if(isActive)selected else ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+      Text(labels[i],fontSize=if(ar)10.sp else 9.sp,fontWeight=FontWeight.Bold,color=if(isActive)selected else ink,maxLines=1,overflow=TextOverflow.Ellipsis)
      }
     }
    }
