@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Home as OutlineHome
+import androidx.compose.material.icons.outlined.Settings as OutlineSettings
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -112,7 +114,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  var miniHidden by remember{mutableStateOf(false)}
  var miniDismiss by remember{mutableFloatStateOf(0f)}
  var miniSettle by remember{mutableIntStateOf(0)}
- val miniTravel=with(LocalDensity.current){61.dp.toPx()}
+ val miniTravel=with(LocalDensity.current){45.dp.toPx()}
  val miniThreshold=with(LocalDensity.current){28.dp.toPx()}
  val dragThresholdPx=with(LocalDensity.current){42.dp.toPx()}
  val screenHeight=LocalConfiguration.current.screenHeightDp
@@ -977,46 +979,53 @@ private object LocalCoverCache{
  }
 }
 
-// Approved navigation 1: a single light ivory pill, with an unframed
-// raspberry music button. Audio effects remain on the floating transport.
+// Approved concept 4: flat ivory edge-to-edge dock, rounded-square player
+// icon, and a continuous cyan lower contour with a gentle central dip.
 @Composable private fun Design7Navigation(active:String,ar:Boolean,dark:Boolean,onNavigate:(String)->Unit){
  fun t(a:String,b:String)=if(ar)a else b
- val ink=if(dark)Color(0xFFF8F0E7)else Color(0xFF192321)
- val selected=if(dark)Color(0xFFFF9BBC)else Color(0xFFC1255A)
- val dock=RoundedCornerShape(30.dp)
+ val ink=if(dark)Color(0xFFF8F3F2)else Color(0xFF102A43)
+ val selected=if(dark)Color(0xFFFF9BBC)else Color(0xFFEB1761)
+ val ivory=if(dark)Color(0xFF382F35)else Color(0xFFFFF8EE)
+ val cyan=if(dark)Color(0xFF54C9DB)else Color(0xFF24CAD4)
  val keys=listOf("home","lists","player","favorites","settings")
  val labels=listOf(t("الرئيسية","Home"),t("قوائمي","My lists"),t("المشغل","Player"),t("المفضلة","Favorites"),t("المزيد","More"))
- val icons=listOf(Icons.Default.Home,Icons.Default.QueueMusic,Icons.Default.MusicNote,Icons.Default.FavoriteBorder,Icons.Default.Settings)
- val ivory=if(dark)listOf(Color(0xFF50414C),Color(0xFF382E39))else listOf(Color(0xFFFFFAF1),Color(0xFFF4E8D8))
- BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp).height(68.dp)){
-  val buttonSize=(maxWidth*.19f).coerceIn(53.dp,64.dp)
-  Box(Modifier.align(Alignment.Center).fillMaxWidth().height(53.dp)
-   .shadow(3.dp,dock).clip(dock).background(Brush.verticalGradient(ivory))
-   .border(.8.dp,if(dark)Color(0xFF5D8293)else Color(0xFFA5DDE8),dock))
-  Row(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal=5.dp),
-   horizontalArrangement=Arrangement.spacedBy(1.dp),verticalAlignment=Alignment.CenterVertically){
+ val icons=listOf(Icons.Outlined.OutlineHome,Icons.Default.QueueMusic,Icons.Default.MusicNote,Icons.Default.FavoriteBorder,Icons.Outlined.OutlineSettings)
+ Box(Modifier.fillMaxWidth().height(68.dp)){
+  Canvas(Modifier.matchParentSize()){
+   val w=size.width;val h=size.height
+   val edge=1.dp.toPx();val base=h-7.dp.toPx();val corner=25.dp.toPx().coerceAtMost(w*.12f)
+   val center=w/2f;val dipWidth=32.dp.toPx();val dip=5.dp.toPx()
+   val contour=Path().apply{
+    moveTo(edge,base-corner*.72f)
+    cubicTo(edge,base-corner*.18f,corner*.43f,base,corner,base)
+    lineTo(center-dipWidth,base)
+    cubicTo(center-dipWidth*.55f,base,center-dipWidth*.55f,base+dip,center,base+dip)
+    cubicTo(center+dipWidth*.55f,base+dip,center+dipWidth*.55f,base,center+dipWidth,base)
+    lineTo(w-corner,base)
+    cubicTo(w-corner*.43f,base,w-edge,base-corner*.18f,w-edge,base-corner*.72f)
+   }
+   val body=Path().apply{
+    addPath(contour);lineTo(w-edge,0f);lineTo(edge,0f);close()
+   }
+   drawPath(body,ivory)
+   drawLine(if(dark)Color(0xFF5A4952)else Color(0xFFE9DDD0),Offset(0f,.5.dp.toPx()),Offset(w,.5.dp.toPx()),strokeWidth=.6.dp.toPx())
+   drawPath(contour,cyan,style=androidx.compose.ui.graphics.drawscope.Stroke(width=2.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
+  }
+  Row(Modifier.fillMaxSize().padding(horizontal=6.dp,bottom=8.dp),verticalAlignment=Alignment.Top){
    keys.forEachIndexed{i,key->
     val isActive=active==key
-    if(key=="player"){
-     Box(Modifier.width(buttonSize).height(68.dp),contentAlignment=Alignment.Center){
-      Box(Modifier.size(buttonSize).shadow(3.dp,CircleShape).clip(CircleShape)
-       .background(Brush.verticalGradient(listOf(Color(0xFFE94B7D),Color(0xFFCC2359),Color(0xFFB81A4B))))
-       .clickable{onNavigate(key)},contentAlignment=Alignment.Center){
-       Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-        Icon(icons[i],labels[i],tint=Color.White,modifier=Modifier.size(24.dp))
-        Spacer(Modifier.height(2.dp))
-        Text(labels[i],fontSize=10.sp,fontWeight=FontWeight.Bold,color=Color.White,maxLines=1,overflow=TextOverflow.Ellipsis)
+    Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(12.dp)).clickable{onNavigate(key)},
+     horizontalAlignment=Alignment.CenterHorizontally){
+     Box(Modifier.height(35.dp).fillMaxWidth(),contentAlignment=Alignment.Center){
+      if(key=="player"){
+       Box(Modifier.width(36.dp).height(30.dp).clip(RoundedCornerShape(9.dp)).background(Color(0xFFED1762)),contentAlignment=Alignment.Center){
+        Icon(icons[i],labels[i],tint=Color.White,modifier=Modifier.size(23.dp))
        }
-      }
+      }else Icon(icons[i],labels[i],tint=ink,modifier=Modifier.size(23.dp))
      }
-    }else{
-     Column(Modifier.weight(1f).height(51.dp).clip(RoundedCornerShape(24.dp))
-      .clickable{onNavigate(key)}.padding(horizontal=1.dp),
-      horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-      Icon(icons[i],labels[i],tint=if(isActive)selected else ink,modifier=Modifier.size(21.dp))
-      Spacer(Modifier.height(3.dp))
-      Text(labels[i],fontSize=if(ar)10.sp else 9.sp,fontWeight=FontWeight.Bold,color=if(isActive)selected else ink,maxLines=1,overflow=TextOverflow.Ellipsis)
-     }
+     Text(labels[i],fontSize=if(ar)11.sp else 10.sp,fontWeight=FontWeight.Medium,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+     Spacer(Modifier.height(3.dp))
+     if(isActive)Box(Modifier.size(5.5.dp).clip(CircleShape).background(selected))
     }
    }
   }
