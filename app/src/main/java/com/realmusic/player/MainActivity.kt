@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -111,6 +112,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  fun goBack(){navigate(when(page){
   "privacy","disclaimer","about","developer"->"settings"
   "queue","most_played","recently_added"->"lists"
+  "group"->if(groupType=="lists")"lists"else "home"
   else->"home"
  })}
  BackHandler(enabled=page!="home"){goBack()}
@@ -198,6 +200,15 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  fun saveLists(){val j=JSONObject();lists.forEach{(k,v)->j.put(k,JSONArray(v))};prefs.edit().putString("lists",j.toString()).apply()}
  var current by remember{mutableStateOf<Song?>(null)}; var playing by remember{mutableStateOf(false)}; var pos by remember{mutableLongStateOf(0)}; var duration by remember{mutableLongStateOf(0)}; var queue by remember{mutableStateOf(listOf<Song>())}; val sleep by PlaybackSleepTimer.deadline.collectAsState()
  var dialog by remember{mutableStateOf("")}; var name by remember{mutableStateOf("")}; var selected by remember{mutableStateOf<Song?>(null)}
+ var ringtonePending by remember{mutableStateOf<Song?>(null)}
+ val ringtonePermissionLauncher=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){
+  val song=ringtonePending
+  ringtonePending=null
+  if(song!=null){
+   if(android.provider.Settings.System.canWrite(ctx))applySongRingtone(ctx,song,arabic)
+   else android.widget.Toast.makeText(ctx,tr("لم يتم منح إذن تغيير نغمة الرنين","Ringtone permission was not granted"),android.widget.Toast.LENGTH_SHORT).show()
+  }
+ }
  var visual by remember{mutableStateOf(prefs.getBoolean("live_spectrum_v2",true))}
  val songIndex=remember(songs){songs.associateBy{it.id.toString()}}
  LaunchedEffect(ctx){PlayHistory.initialize(ctx.applicationContext)}
@@ -269,7 +280,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  val accent=Raspberry;val bg=if(dark)Color(0xFF21191D) else Color(0xFFFAF7F4);val fg=if(dark)Color.White else Color(0xFF211B20)
  MaterialTheme(colorScheme=if(dark)darkColorScheme(primary=accent,background=bg,surface=Color(0xFF302329))else lightColorScheme(primary=accent,background=bg,surface=Color.White)){
  CompositionLocalProvider(LocalLayoutDirection provides if(arabic) LayoutDirection.Rtl else LayoutDirection.Ltr){
- Scaffold(containerColor=if(page=="player"&&style==0)if(dark)Color(0xFF21475D)else Color(0xFFB0E6F7)else bg,topBar={if(page=="settings") SettingsHero(arabic,dark) else if(page!="home"&&page!="player")TopAppBar(title={Text(when(page){"favorites"->tr("المفضلة","Favorites");"search"->tr("بحث","Search");"queue"->tr("قائمة التشغيل الحالية","Current queue");"most_played"->tr("الأكثر تشغيلًا","Most played");"recently_added"->tr("المضاف مؤخرًا","Recently added");"lists"->tr("قوائمي","My lists");"privacy"->tr("سياسة الخصوصية","Privacy policy");"disclaimer"->tr("إخلاء المسؤولية","Disclaimer");"about"->tr("لمحة عن التطبيق","About the app");"developer"->tr("مطور التطبيق","Developer");else->tr("مكتبتي","Library")},fontWeight=FontWeight.Bold)},navigationIcon={IconButton(onClick={goBack()}){Icon(if(arabic)Icons.Default.ArrowForward else Icons.Default.ArrowBack,tr("رجوع","Back"))}},actions={if(page !in setOf("privacy","disclaimer","about","developer"))IconButton(onClick={page="search"}){Icon(Icons.Default.Search,tr("بحث","Search"))}})},bottomBar={
+ Scaffold(containerColor=if(page=="player"&&style==0)if(dark)Color(0xFF21475D)else Color(0xFFB0E6F7)else bg,topBar={if(page=="settings") SettingsHero(arabic,dark) else if(page!="home"&&page!="player")TopAppBar(title={Text(when(page){"favorites"->tr("المفضلة","Favorites");"search"->tr("بحث","Search");"queue"->tr("قائمة التشغيل الحالية","Current queue");"most_played"->tr("الأكثر تشغيلًا","Most played");"recently_added"->tr("المضاف مؤخرًا","Recently added");"lists"->tr("قوائمي","My lists");"group"->group;"privacy"->tr("سياسة الخصوصية","Privacy policy");"disclaimer"->tr("إخلاء المسؤولية","Disclaimer");"about"->tr("لمحة عن التطبيق","About the app");"developer"->tr("مطور التطبيق","Developer");else->tr("مكتبتي","Library")},fontWeight=FontWeight.Bold)},navigationIcon={IconButton(onClick={goBack()}){Icon(if(arabic)Icons.Default.ArrowForward else Icons.Default.ArrowBack,tr("رجوع","Back"))}},actions={if(page !in setOf("privacy","disclaimer","about","developer"))IconButton(onClick={page="search"}){Icon(Icons.Default.Search,tr("بحث","Search"))}})},bottomBar={
  Column(Modifier.fillMaxWidth().navigationBarsPadding()){
   val activeDestination=when{
    page in setOf("privacy","disclaimer","about","developer")->"settings"
@@ -299,12 +310,23 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   scan,
   {g,type->group=g;groupType=type;page="group"})
 
- "songs","favorites","search","queue","most_played","recently_added","group"->Column(modifier){if(page=="search")OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text(tr("ابحث عن أغنية أو فنان","Search songs or artists"))});Rows(when(page){"favorites"->songs.filter{it.id.toString() in fav};"search"->songs.filter{it.title.contains(query,true)||it.artist.contains(query,true)};"queue"->queue;"most_played"->mostPlayed;"recently_added"->recentlyAdded;"group"->songs.filter{when(groupType){"album"->it.album==group;"artist"->it.artist==group;"folder"->it.folder==group;else->it.id.toString() in lists[group].orEmpty()}};else->songs})}
- "lists"->Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=12.dp),
-  verticalArrangement=Arrangement.spacedBy(13.dp)){
-  SmartPlaylistCard(tr("قائمة التشغيل الحالية","Current queue"),tr("الأغاني الجاهزة للتشغيل","Tracks in your current queue"),queue.size,Icons.Default.QueueMusic,0,dark,arabic){page="queue"}
-  SmartPlaylistCard(tr("الأكثر تشغيلًا","Most played"),tr("أغانيك التي تستمع إليها أكثر","Your most listened-to songs"),mostPlayed.size,Icons.Default.TrendingUp,1,dark,arabic){page="most_played"}
-  SmartPlaylistCard(tr("المضاف مؤخرًا","Recently added"),tr("أحدث الأغاني المضافة لهاتفك","Your latest music additions"),recentlyAdded.size,Icons.Default.Schedule,2,dark,arabic){page="recently_added"}
+ "songs","favorites","search","queue","most_played","recently_added","group"->Column(modifier){if(page=="search")OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text(tr("ابحث عن أغنية أو فنان","Search songs or artists"))});Rows(when(page){"favorites"->songs.filter{it.id.toString() in fav};"search"->songs.filter{it.title.contains(query,true)||it.artist.contains(query,true)};"queue"->queue;"most_played"->mostPlayed;"recently_added"->recentlyAdded;"group"->if(groupType=="lists")lists[group].orEmpty().mapNotNull{songIndex[it]}else songs.filter{when(groupType){"album"->it.album==group;"artist"->it.artist==group;else->it.folder==group}};else->songs})}
+ "lists"->Box(Modifier.padding(pad).fillMaxSize()){
+  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start=16.dp,end=16.dp,top=12.dp,bottom=85.dp),verticalArrangement=Arrangement.spacedBy(13.dp)){
+   SmartPlaylistCard(tr("قائمة التشغيل الحالية","Current queue"),tr("الأغاني الجاهزة للتشغيل","Tracks in your current queue"),queue.size,Icons.Default.QueueMusic,0,dark,arabic){page="queue"}
+   SmartPlaylistCard(tr("الأكثر تشغيلًا","Most played"),tr("أغانيك التي تستمع إليها أكثر","Your most listened-to songs"),mostPlayed.size,Icons.Default.TrendingUp,1,dark,arabic){page="most_played"}
+   SmartPlaylistCard(tr("المضاف مؤخرًا","Recently added"),tr("أحدث الأغاني المضافة لهاتفك","Your latest music additions"),recentlyAdded.size,Icons.Default.Schedule,2,dark,arabic){page="recently_added"}
+   lists.entries.forEachIndexed{index,entry->
+    SmartPlaylistCard(entry.key,tr("قائمة تشغيل مخصصة","Custom playlist"),entry.value.count{songIndex.containsKey(it)},Icons.Default.PlaylistPlay,index%3,dark,arabic){group=entry.key;groupType="lists";page="group"}
+   }
+  }
+  val addShape=RoundedCornerShape(19.dp)
+  Box(Modifier.align(if(arabic)Alignment.BottomEnd else Alignment.BottomStart).padding(16.dp)
+   .size(54.dp).shadow(5.dp,addShape).clip(addShape)
+   .background(Brush.verticalGradient(listOf(Color(0xFFF36A99),Color(0xFFC11953))))
+   .border(1.3.dp,Color(0xFFFFBED2),addShape).clickable{name="";selected=null;dialog="new"},contentAlignment=Alignment.Center){
+   Icon(Icons.Default.Add,tr("إضافة قائمة تشغيل","Add playlist"),tint=Color.White,modifier=Modifier.size(29.dp))
+  }
  }
  "album","artist","folder"->Column(modifier){
   val groups=when(page){"album"->songs.map{it.album};"artist"->songs.map{it.artist};else->songs.map{it.folder}}.distinct().sorted()
@@ -361,11 +383,152 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  }
  }
  }
- if(dialog=="timer"){
-  MusicSleepTimerDialog(arabic,dark,sleep,{dialog=""},{minutes->PlaybackSleepTimer.set(minutes);dialog=""},{PlaybackSleepTimer.cancel();dialog=""})
- }else if(dialog.isNotEmpty())AlertDialog(onDismissRequest={dialog=""},title={Text(when(dialog){"new"->tr("قائمة جديدة","New playlist");"timer"->tr("مؤقت النوم","Sleep timer");"waves"->tr("الموجات الصوتية","Visualizer");else->selected?.title.orEmpty()})},text={Column{when(dialog){"new"->OutlinedTextField(name,{name=it});"waves"->{listOf("Bars","Wave","Ring","Mirror").forEachIndexed{i,label->Row(verticalAlignment=Alignment.CenterVertically){RadioButton(wave==i,{wave=i;prefs.edit().putInt("wave",i).apply()});Text(label)}};TextButton(onClick={visual=true;prefs.edit().putBoolean("live_spectrum_v2",true).apply();dialog=""}){Text(tr("تفعيل الموجات الحقيقية","Enable live audio"))}};else->{selected?.let{s->TextButton(onClick={favorite(s);dialog=""}){Text(if(s.id.toString() in fav)tr("إزالة من المفضلة","Remove from favorites")else tr("إضافة إلى المفضلة","Add to favorites"))}};Text(tr("إضافة إلى قائمة","Add to playlist"));lists.keys.forEach{k->TextButton(onClick={selected?.let{lists=lists+(k to (lists[k].orEmpty()+it.id.toString()).distinct());saveLists()};dialog=""}){Text(k)}}}}}},confirmButton={TextButton(onClick={if(dialog=="new"&&name.isNotBlank()){lists=lists+(name.trim() to lists[name.trim()].orEmpty());saveLists()};dialog=""}){Text(tr("تم","Done"))}})
+ when(dialog){
+  "timer"->MusicSleepTimerDialog(arabic,dark,sleep,{dialog=""},{minutes->PlaybackSleepTimer.set(minutes);dialog=""},{PlaybackSleepTimer.cancel();dialog=""})
+  "new","new_from_song"->{
+   val entered=name.trim()
+   val duplicate=entered.isNotEmpty()&&lists.keys.any{it.equals(entered,true)}
+   MusicSettingsDialog(tr("إضافة قائمة تشغيل","New playlist"),Icons.Default.PlaylistAdd,arabic,dark,{dialog=""}){
+    Text(tr("اكتب اسم القائمة الجديدة.","Enter a name for your new playlist."),color=fg,fontSize=13.sp,modifier=Modifier.padding(bottom=9.dp))
+    OutlinedTextField(value=name,onValueChange={name=it.take(80)},singleLine=true,isError=duplicate,label={Text(tr("اسم القائمة","Playlist name"))},
+     modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(19.dp))
+    if(duplicate)Text(tr("هذا الاسم موجود بالفعل","That name already exists"),fontSize=12.sp,color=Raspberry,modifier=Modifier.padding(top=4.dp))
+    Spacer(Modifier.height(14.dp))
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)){
+     MusicDialogButton(tr("إلغاء","Cancel"),Modifier.weight(1f),false,dark){dialog=""}
+     MusicDialogButton(tr("إنشاء","Create"),Modifier.weight(1f),true,dark){
+      if(entered.isNotBlank()&&!duplicate){
+       val addSong=if(dialog=="new_from_song")selected?.id?.toString()else null
+       lists=lists+(entered to listOfNotNull(addSong))
+       saveLists();dialog=""
+       android.widget.Toast.makeText(ctx,tr("تم إنشاء القائمة","Playlist created"),android.widget.Toast.LENGTH_SHORT).show()
+      }else android.widget.Toast.makeText(ctx,tr("اختر اسمًا جديدًا للقائمة","Choose a new playlist name"),android.widget.Toast.LENGTH_SHORT).show()
+     }
+    }
+   }
+  }
+  "song"->selected?.let{song->
+   val id=song.id.toString()
+   val isFavorite=id in fav
+   MusicSettingsDialog(tr("خيارات الأغنية","Song options"),Icons.Default.MusicNote,arabic,dark,{dialog=""}){
+    Row(Modifier.fillMaxWidth().padding(bottom=13.dp),verticalAlignment=Alignment.CenterVertically){
+     SongArt(song,46.dp);Column(Modifier.weight(1f).padding(horizontal=9.dp)){
+      Text(song.title,fontSize=15.sp,fontWeight=FontWeight.Bold,color=fg,maxLines=2,overflow=TextOverflow.Ellipsis)
+      Text(song.artist,fontSize=12.sp,color=fg.copy(alpha=.66f),maxLines=1,overflow=TextOverflow.Ellipsis)
+     }
+    }
+    val options=listOf(
+     Triple(tr("مشاركة الأغنية","Share song"),Icons.Default.Share,{shareLocalSong(ctx,song,arabic);dialog=""}),
+     Triple(if(isFavorite)tr("إزالة من المفضلة","Remove favorite")else tr("إضافة للمفضلة","Add to favorites"),if(isFavorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,{favorite(song);dialog=""}),
+     Triple(tr("إضافة إلى قائمة","Add to playlist"),Icons.Default.PlaylistAdd,{dialog="choose_list"}),
+     Triple(tr("تشغيل التالي","Play next"),Icons.Default.QueueMusic,{
+      val p=player
+      if(p!=null){
+       if(p.mediaItemCount==0){p.pause();p.addMediaItem(song.item());p.prepare()}
+       else p.addMediaItem((p.currentMediaItemIndex+1).coerceIn(0,p.mediaItemCount),song.item())
+       android.widget.Toast.makeText(ctx,tr("تمت الإضافة للتشغيل التالي","Added to play next"),android.widget.Toast.LENGTH_SHORT).show()
+      }
+      dialog=""
+     }),
+     Triple(tr("ضبط كنغمة رنين","Set as ringtone"),Icons.Default.NotificationsActive,{dialog="ringtone"}),
+     Triple(tr("معلومات الأغنية","Song details"),Icons.Default.Info,{dialog="song_info"})
+    )
+    options.indices.chunked(2).forEach{row->
+     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+      row.forEach{index->val option=options[index];MusicOptionCapsule(option.first,option.second,index==1&&isFavorite,Modifier.weight(1f),dark,-1,option.third)}
+     }
+     Spacer(Modifier.height(8.dp))
+    }
+    if(page=="group"&&groupType=="lists"&&id in lists[group].orEmpty()){
+     MusicDialogButton(tr("إزالة من هذه القائمة","Remove from this playlist"),Modifier.fillMaxWidth(),false,dark){
+      lists=lists+(group to lists[group].orEmpty().filterNot{it==id});saveLists();dialog=""
+     }
+     Spacer(Modifier.height(7.dp))
+    }
+    MusicDialogButton(tr("إغلاق","Close"),Modifier.fillMaxWidth(),false,dark){dialog=""}
+   }
+  }
+  "choose_list"->selected?.let{song->
+   val id=song.id.toString()
+   MusicSettingsDialog(tr("إضافة إلى قائمة تشغيل","Add to playlist"),Icons.Default.PlaylistAdd,arabic,dark,{dialog=""}){
+    Text(tr("اختر القائمة التي تريد إضافة الأغنية إليها.","Choose a playlist for this song."),fontSize=13.sp,color=fg,modifier=Modifier.padding(bottom=11.dp))
+    if(lists.isEmpty())Text(tr("لا توجد قوائم مخصصة بعد.","No custom playlists yet."),fontSize=13.sp,color=fg.copy(alpha=.65f),modifier=Modifier.padding(bottom=10.dp))
+    else Column(Modifier.heightIn(max=290.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+     lists.keys.toList().chunked(2).forEach{row->
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+       row.forEach{key->
+        MusicOptionCapsule(key,Icons.Default.PlaylistPlay,id in lists[key].orEmpty(),Modifier.weight(1f),dark,-1){
+         lists=lists+(key to (lists[key].orEmpty()+id).distinct());saveLists();dialog=""
+         android.widget.Toast.makeText(ctx,tr("تمت إضافة الأغنية إلى القائمة","Song added to playlist"),android.widget.Toast.LENGTH_SHORT).show()
+        }
+       }
+      }
+     }
+    }
+    Spacer(Modifier.height(13.dp))
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+     MusicDialogButton(tr("إلغاء","Cancel"),Modifier.weight(1f),false,dark){dialog=""}
+     MusicDialogButton(tr("قائمة جديدة +","New playlist +"),Modifier.weight(1f),true,dark){name="";dialog="new_from_song"}
+    }
+   }
+  }
+  "song_info"->selected?.let{song->
+   MusicSettingsDialog(tr("معلومات الأغنية","Song details"),Icons.Default.Info,arabic,dark,{dialog=""}){
+    listOf(tr("الاسم","Title") to song.title,tr("الفنان","Artist") to song.artist,tr("الألبوم","Album") to song.album,tr("المجلد","Folder") to song.folder,tr("المدة","Duration") to time(song.duration)).forEach{(label,value)->
+     Text(label,fontSize=12.sp,color=fg.copy(alpha=.65f))
+     Text(value,fontSize=14.sp,fontWeight=FontWeight.SemiBold,color=fg,modifier=Modifier.padding(bottom=8.dp))
+    }
+    MusicDialogButton(tr("تم","Done"),Modifier.fillMaxWidth(),true,dark){dialog=""}
+   }
+  }
+  "ringtone"->selected?.let{song->
+   val canWrite=android.provider.Settings.System.canWrite(ctx)
+   MusicSettingsDialog(tr("ضبط كنغمة رنين","Set as ringtone"),Icons.Default.NotificationsActive,arabic,dark,{dialog=""}){
+    Text(song.title,fontSize=16.sp,fontWeight=FontWeight.Bold,color=fg,maxLines=2,overflow=TextOverflow.Ellipsis)
+    Spacer(Modifier.height(8.dp))
+    Text(if(canWrite)tr("ستصبح هذه الأغنية نغمة رنين الهاتف.","This song will become your phone ringtone.")else tr("سيطلب Android إذن تعديل إعدادات النظام لتغيير نغمة الرنين فقط.","Android requires permission to modify system settings to set the ringtone."),fontSize=13.sp,color=fg)
+    Spacer(Modifier.height(15.dp))
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+     MusicDialogButton(tr("إلغاء","Cancel"),Modifier.weight(1f),false,dark){dialog=""}
+     MusicDialogButton(if(canWrite)tr("ضبط","Set ringtone")else tr("السماح","Allow"),Modifier.weight(1f),true,dark){
+      dialog=""
+      if(android.provider.Settings.System.canWrite(ctx))applySongRingtone(ctx,song,arabic)
+      else {
+       ringtonePending=song
+       runCatching{ringtonePermissionLauncher.launch(android.content.Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,android.net.Uri.parse("package:"+ctx.packageName)))}
+        .onFailure{ringtonePending=null;android.widget.Toast.makeText(ctx,tr("تعذر فتح إذن النظام","Unable to open system permission"),android.widget.Toast.LENGTH_SHORT).show()}
+      }
+     }
+    }
+   }
+  }
+  else->Unit
+ }
  }
 }
+
+private fun shareLocalSong(context:android.content.Context,song:Song,ar:Boolean){
+ val uri=ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,song.id)
+ runCatching{
+  val intent=android.content.Intent(android.content.Intent.ACTION_SEND).apply{
+   type=context.contentResolver.getType(uri)?:"audio/*"
+   putExtra(android.content.Intent.EXTRA_STREAM,uri)
+   clipData=android.content.ClipData.newUri(context.contentResolver,song.title,uri)
+   addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+  }
+  context.startActivity(android.content.Intent.createChooser(intent,if(ar)"مشاركة الأغنية"else "Share song"))
+ }.onFailure{android.widget.Toast.makeText(context,if(ar)"تعذرت مشاركة الأغنية"else "Unable to share this song",android.widget.Toast.LENGTH_SHORT).show()}
+}
+
+private fun applySongRingtone(context:android.content.Context,song:Song,ar:Boolean){
+ val uri=ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,song.id)
+ val success=runCatching{
+  check(android.provider.Settings.System.canWrite(context))
+  android.media.RingtoneManager.setActualDefaultRingtoneUri(context,android.media.RingtoneManager.TYPE_RINGTONE,uri)
+ }.isSuccess
+ android.widget.Toast.makeText(context,if(success){if(ar)"تم ضبط نغمة الرنين"else "Ringtone set"}else{if(ar)"تعذر ضبط نغمة الرنين"else "Unable to set ringtone"},android.widget.Toast.LENGTH_SHORT).show()
+}
+
 @Composable private fun SmartPlaylistCard(title:String,subtitle:String,count:Int,icon:androidx.compose.ui.graphics.vector.ImageVector,variant:Int,dark:Boolean,ar:Boolean,onClick:()->Unit){
  val shape=RoundedCornerShape(22.dp)
  val tint=when(variant){0->Color(0xFF159AC5);1->Color(0xFFC42C61);else->Color(0xFF368B98)}

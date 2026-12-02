@@ -143,6 +143,7 @@ internal fun MusicInformationPage(page:String,ar:Boolean,dark:Boolean,modifier:M
                 }
                 InfoCard(t("الأذونات والبيانات المحلية","Permissions and local data"),Icons.Default.Folder,dark) {
                     Body(t("يطلب التطبيق إذن الوصول إلى الصوتيات (أو مساحة التخزين في إصدارات Android القديمة) لعرض الملفات وتشغيلها. تُستخدم خدمة تشغيل الوسائط لمواصلة الاستماع في الخلفية. لا يستخدم التطبيق الميكروفون أو الموقع أو جهات الاتصال.", "Audio or legacy storage access is used to list and play files. A media playback foreground service supports background listening. The app does not use your microphone, location or contacts."),dark)
+                    Body(t("يُطلب إذن تعديل إعدادات النظام فقط عند اختيار ضبط نغمة الرنين. مشاركة ملف صوتي تتم عبر تطبيق تختاره أنت، ولا يرفع المطور الملف إلى خوادمه.","System settings permission is requested only when you choose to set a ringtone. Audio sharing uses an app you select; the developer does not upload your file."),dark)
                     Body(t("تُحفظ المفضلة وقوائم التشغيل والإعدادات على جهازك. قد تشملها النسخ الاحتياطية لنظام Android وفق إعدادات جهازك. يمكنك مسح بيانات التطبيق من إعدادات الهاتف.", "Favorites, playlists and preferences are stored on your device. Android system backup may include them according to your device settings. You can clear app data in Android settings."),dark)
                 }
                 InfoCard(t("الاتصال بالإنترنت","Network access"),Icons.Default.Language,dark) {
