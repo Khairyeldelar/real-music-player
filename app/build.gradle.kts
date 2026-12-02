@@ -1,6 +1,14 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose") }
 android { namespace = "com.realmusic.player"; compileSdk = 35
- defaultConfig { applicationId = "com.realmusic.player"; minSdk = 26; targetSdk = 35; versionCode = 1; versionName = "1.0" }
+ // GitHub increments this number for every new workflow run.
+ val buildNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull()?.takeIf { it > 0 }
+ defaultConfig {
+  applicationId = "com.realmusic.player"
+  minSdk = 26
+  targetSdk = 35
+  versionCode = (buildNumber ?: 0) + 1
+  versionName = if (buildNumber != null) "1.0.$buildNumber" else "1.0"
+ }
  val releaseStore = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
  val releaseStorePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
  val releaseKeyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
