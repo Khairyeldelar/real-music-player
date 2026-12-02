@@ -855,21 +855,43 @@ private object LocalCoverCache{
      else->entries.sortedBy{it.key.lowercase()}
     }
    }
-   LazyColumn(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(paper),contentPadding=PaddingValues(4.dp)){
-    items(groups,key={it.key}){entry->
-     Row(Modifier.fillMaxWidth().clickable{openGroup(entry.key,tab)}.padding(10.dp),verticalAlignment=Alignment.CenterVertically){
-      if(tab=="album"){SongArt(entry.value.first(),50.dp)}else{
-       Box(Modifier.size(50.dp).shadow(3.dp,RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(if(dark)Color(0xFF75435B)else RoseLight,if(dark)Color(0xFF4D293B)else Color(0xFFFFC4D8))),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){
-        Icon(if(tab=="artist")Icons.Default.Person else Icons.Default.Folder,null,tint=keyColor,modifier=Modifier.size(27.dp))
+   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(horizontal=1.dp,vertical=3.dp),
+    verticalArrangement=Arrangement.spacedBy(5.dp)){
+    itemsIndexed(groups,key={_,entry->entry.key}){index,entry->
+     val shape=RoundedCornerShape(19.dp)
+     val cyan=index%2==0
+     val card=if(dark)Color(0xFF362D34)else Color(0xFFFCF7F0)
+     val accent=if(dark){if(cyan)Color(0xFF244E58)else Color(0xFF623849)}
+      else{if(cyan)Color(0xFFD5F4F8)else Color(0xFFFFDCE8)}
+     val iconColor=if(dark)Color(0xFF7DDCEB)else Color(0xFF18B5CE)
+     Box(Modifier.fillMaxWidth().height(54.dp).clip(shape).background(card)
+      .border(.7.dp,ink.copy(alpha=if(dark).13f else .075f),shape)
+      .clickable{openGroup(entry.key,tab)}){
+      Canvas(Modifier.align(Alignment.CenterStart).width(94.dp).fillMaxHeight()){
+       val w=size.width;val h=size.height
+       fun x(v:Float)=if(ar)w-v else v
+       val curve=Path().apply{
+        moveTo(x(0f),0f);lineTo(x(w*.38f),0f)
+        cubicTo(x(w*.67f),0f,x(w*.52f),h*.60f,x(w*.79f),h*.90f)
+        quadraticBezierTo(x(w*.89f),h,x(w),h)
+        lineTo(x(0f),h);close()
        }
+       drawPath(curve,accent)
       }
-      Column(Modifier.weight(1f).padding(horizontal=12.dp)){
-       Text(entry.key,fontWeight=FontWeight.Bold,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
-       Text("${entry.value.size} "+t("أغنية","songs"),fontSize=12.sp,color=muted)
+      Row(Modifier.fillMaxSize().padding(horizontal=9.dp),verticalAlignment=Alignment.CenterVertically){
+       Box(Modifier.width(52.dp).fillMaxHeight(),contentAlignment=Alignment.Center){
+        if(tab=="album")SongArt(entry.value.first(),40.dp)
+        else Icon(if(tab=="artist")Icons.Default.Person else Icons.Default.Folder,null,
+         tint=iconColor,modifier=Modifier.size(27.dp))
+       }
+       Column(Modifier.weight(1f).padding(start=8.dp,end=10.dp)){
+        Text(entry.key,fontSize=14.sp,fontWeight=FontWeight.Bold,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
+        Text("${entry.value.size} "+t("أغنية","songs"),fontSize=11.sp,
+         color=if(tab=="folder")keyColor else muted,fontWeight=if(tab=="folder")FontWeight.Bold else FontWeight.Normal,maxLines=1)
+       }
+       Icon(if(ar)Icons.Default.KeyboardArrowLeft else Icons.Default.KeyboardArrowRight,null,tint=muted,modifier=Modifier.size(19.dp))
       }
-      Icon(Icons.Default.KeyboardArrowLeft,null,tint=muted)
      }
-     HorizontalDivider(color=ink.copy(alpha=.055f))
     }
    }
   }
