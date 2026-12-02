@@ -109,6 +109,11 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  var playerDragging by remember{mutableStateOf(false)}
  var openingPlayer by remember{mutableStateOf(false)}
  var openingSettle by remember{mutableIntStateOf(0)}
+ var miniHidden by remember{mutableStateOf(false)}
+ var miniDismiss by remember{mutableFloatStateOf(0f)}
+ var miniSettle by remember{mutableIntStateOf(0)}
+ val miniTravel=with(LocalDensity.current){61.dp.toPx()}
+ val miniThreshold=with(LocalDensity.current){28.dp.toPx()}
  val dragThresholdPx=with(LocalDensity.current){42.dp.toPx()}
  val screenHeight=LocalConfiguration.current.screenHeightDp
  val openingDistance=with(LocalDensity.current){(screenHeight-76).coerceAtLeast(240).dp.toPx()}
@@ -157,43 +162,6 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
    openingPlayer=false
    openingSettle=0
    playerDrag=0f
-  }
- }
- val miniSwipeGesture=Modifier.pointerInput(page,openingDistance,dragThresholdPx){
-  if(page!="player")awaitEachGesture{
-   val down=awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
-   if(openingPlayer||closingPlayerTo!=null)return@awaitEachGesture
-   val slop=viewConfiguration.touchSlop
-   var claimed=false
-   try{
-    while(true){
-     val event=awaitPointerEvent(PointerEventPass.Initial)
-     if(openingSettle!=0)break
-     val change=event.changes.firstOrNull{it.id==down.id}?:break
-     if(!change.pressed){
-      if(claimed){
-       change.consume()
-       openingSettle=if((1f-playerDrag)*openingDistance>=dragThresholdPx)1 else -1
-      }
-      break
-     }
-     val delta=change.position-down.position
-     if(!claimed){
-      if(delta.y>slop || abs(delta.x)>slop&&abs(delta.x)>abs(delta.y))break
-      if(delta.y< -slop && -delta.y>abs(delta.x)){
-       claimed=true
-       playerDrag=1f
-       openingPlayer=true
-      }
-     }
-     if(claimed){
-      change.consume()
-      playerDrag=(1f+delta.y/openingDistance).coerceIn(0f,1f)
-     }
-    }
-   }finally{
-    if(claimed&&openingPlayer&&openingSettle==0)openingSettle=-1
-   }
   }
  }
  // The pointer listener lives on the stationary viewport, NOT on the
@@ -263,6 +231,67 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  var lists by remember{mutableStateOf(runCatching{val j=JSONObject(prefs.getString("lists","{}")!!);j.keys().asSequence().associateWith{k->val a=j.getJSONArray(k);(0 until a.length()).map{a.getString(it)} }}.getOrDefault(emptyMap()))}
  fun saveLists(){val j=JSONObject();lists.forEach{(k,v)->j.put(k,JSONArray(v))};prefs.edit().putString("lists",j.toString()).apply()}
  var current by remember{mutableStateOf<Song?>(null)}; var playing by remember{mutableStateOf(false)}; var pos by remember{mutableLongStateOf(0)}; var duration by remember{mutableLongStateOf(0)}; var queue by remember{mutableStateOf(listOf<Song>())}; val sleep by PlaybackSleepTimer.deadline.collectAsState()
+ var playRequested by remember{mutableStateOf(false)}
+ val canHideMini=!playing&&!playRequested
+ LaunchedEffect(page,playing,playRequested){
+  if(page=="player"||playing||playRequested){
+   miniHidden=false;miniSettle=0;miniDismiss=0f
+  }
+ }
+ LaunchedEffect(miniSettle){
+  if(miniSettle!=0){
+   val hide=miniSettle==1&&canHideMini
+   animate(initialValue=miniDismiss,targetValue=if(hide)1f else 0f,
+    animationSpec=tween(125,easing=LinearOutSlowInEasing)){value,_->miniDismiss=value}
+   if(hide&&player?.isPlaying!=true&&player?.playWhenReady!=true)miniHidden=true
+   miniDismiss=0f;miniSettle=0
+  }
+ }
+ val miniSwipeGesture=Modifier.pointerInput(page,openingDistance,dragThresholdPx,canHideMini,player){
+  if(page!="player")awaitEachGesture{
+   val down=awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
+   if(openingPlayer||closingPlayerTo!=null||miniSettle!=0)return@awaitEachGesture
+   val slop=viewConfiguration.touchSlop
+   var claimed=false
+   var dismiss=false
+   try{
+    while(true){
+     val event=awaitPointerEvent(PointerEventPass.Initial)
+     if(openingSettle!=0||miniSettle!=0)break
+     val change=event.changes.firstOrNull{it.id==down.id}?:break
+     if(!change.pressed){
+      if(claimed){
+       change.consume()
+       if(dismiss)miniSettle=if(miniDismiss*miniTravel>=miniThreshold)1 else -1
+       else openingSettle=if((1f-playerDrag)*openingDistance>=dragThresholdPx)1 else -1
+      }
+      break
+     }
+     val delta=change.position-down.position
+     if(!claimed){
+      if(abs(delta.x)>slop&&abs(delta.x)>abs(delta.y))break
+      if(delta.y>slop&&delta.y>abs(delta.x)){
+       if(!canHideMini||player?.playWhenReady==true||player?.isPlaying==true)break
+       claimed=true;dismiss=true
+      }
+      if(delta.y< -slop && -delta.y>abs(delta.x)){
+       claimed=true
+       playerDrag=1f
+       openingPlayer=true
+      }
+     }
+     if(claimed){
+      change.consume()
+      if(dismiss)miniDismiss=(delta.y/miniTravel).coerceIn(0f,1f)
+      else playerDrag=(1f+delta.y/openingDistance).coerceIn(0f,1f)
+     }
+    }
+   }finally{
+    if(claimed&&openingPlayer&&openingSettle==0)openingSettle=-1
+    if(dismiss&&miniSettle==0&&miniDismiss>0f)miniSettle=-1
+   }
+  }
+ }
  var shuffleEnabled by remember{mutableStateOf(false)}
  var repeatMode by remember{mutableIntStateOf(Player.REPEAT_MODE_OFF)}
  var dialog by remember{mutableStateOf("")}; var name by remember{mutableStateOf("")}; var selected by remember{mutableStateOf<Song?>(null)}
@@ -338,6 +367,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   fun syncCurrent(){
    current=player?.currentMediaItem?.mediaId?.let{songIndex[it]}
    playing=player?.isPlaying==true
+   playRequested=player?.playWhenReady==true
    shuffleEnabled=player?.shuffleModeEnabled==true
    repeatMode=player?.repeatMode?:Player.REPEAT_MODE_OFF
    pos=player?.currentPosition?:0L
@@ -351,6 +381,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
    override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){syncCurrent()}
    override fun onPlaybackStateChanged(playbackState:Int){syncCurrent()}
    override fun onIsPlayingChanged(isPlaying:Boolean){playing=isPlaying}
+   override fun onPlayWhenReadyChanged(playWhenReady:Boolean,reason:Int){playRequested=playWhenReady}
    override fun onShuffleModeEnabledChanged(shuffleModeEnabled:Boolean){syncCurrent() }
    override fun onRepeatModeChanged(repeatMode:Int){syncCurrent()}
    override fun onPlayerError(error:PlaybackException){
@@ -419,7 +450,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   val groups=when(page){"album"->songs.map{it.album};"artist"->songs.map{it.artist};else->songs.map{it.folder}}.distinct().sorted()
   LazyColumn{items(groups){g->ListItem(headlineContent={Text(g)},leadingContent={Text("♫",color=accent)},modifier=Modifier.clickable{group=g;groupType=page;page="group"})}}
  }
- "settings"->SettingsPage(Modifier.padding(pad),arabic,dark,style,wave,visual,sleep,playing,tabOrder,hiddenTabs,{order,hidden->updateTabs(order,hidden)},
+ "settings"->SettingsPage(Modifier.padding(pad),if(current!=null&&!miniHidden)64.dp else 0.dp,arabic,dark,style,wave,visual,sleep,playing,tabOrder,hiddenTabs,{order,hidden->updateTabs(order,hidden)},
   {dark=it;prefs.edit().putBoolean("dark",it).apply()},{arabic=it;prefs.edit().putBoolean("ar",it).apply()},
   {style=it;prefs.edit().putInt("style",it).apply()},{wave=it;prefs.edit().putInt("wave",it).apply()},
   {visual=it;prefs.edit().putBoolean("live_spectrum_v2",it).apply()},scan,{dialog="timer"},{navigate(it)})
@@ -453,7 +484,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  // Draw the mini transport over the actual scrolling page, not inside the
  // scaffold bottom bar. The dock's measured height never changes on collapse.
  // During the final portion of the same swipe it grows in at the exact target.
- if(current!=null&&(page!="player"||playerDragging||closingPlayerTo!=null||returningPlayer)){
+ if(current!=null&&(!miniHidden||page=="player")&&(page!="player"||playerDragging||closingPlayerTo!=null||returningPlayer)){
   Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
    .padding(bottom=pad.calculateBottomPadding()).zIndex(2f).graphicsLayer{
     val reveal=if(page=="player"||openingPlayer)((playerDrag-.70f)/.30f).coerceIn(0f,1f)else 1f
@@ -465,7 +496,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
    CompactMusicTransport(playing,arabic,
     previous={player?.seekToPreviousMediaItem()},
     toggle={if(playing)player?.pause()else resumePlayback()},
-    next={player?.seekToNextMediaItem()},swipeGesture=miniSwipeGesture)
+    next={player?.seekToNextMediaItem()},swipeGesture=miniSwipeGesture,dismissProgress={miniDismiss},dismissTravel=miniTravel)
   }
  }
  }
@@ -946,13 +977,21 @@ private object LocalCoverCache{
 
 // Final compact design: old blue/rose S-seam, only three transport controls.
 // The 54dp transparent overlay draws only its capsule and audio ribbons.
-@Composable private fun CompactMusicTransport(playing:Boolean,ar:Boolean,previous:()->Unit,toggle:()->Unit,next:()->Unit,swipeGesture:Modifier=Modifier){
+@Composable private fun CompactMusicTransport(playing:Boolean,ar:Boolean,previous:()->Unit,toggle:()->Unit,next:()->Unit,swipeGesture:Modifier=Modifier,dismissProgress:()->Float={0f},dismissTravel:Float=0f){
  fun t(a:String,b:String)=if(ar)a else b
  BoxWithConstraints(Modifier.fillMaxWidth().height(54.dp),contentAlignment=Alignment.Center){
   val width=(maxWidth*.42f).coerceIn(138.dp,178.dp)
   val capsule=RoundedCornerShape(24.dp)
-  if(playing)CompactTransportWaves(Modifier.width(width+4.dp).height(54.dp))
-  Box(Modifier.width(width).height(42.dp).then(swipeGesture).shadow(5.dp,capsule).clip(capsule)){
+  Box(Modifier.width(width+4.dp).height(54.dp).then(swipeGesture),contentAlignment=Alignment.Center){
+   Box(Modifier.fillMaxSize().graphicsLayer{
+    val progress=dismissProgress().coerceIn(0f,1f)
+    translationY=dismissTravel*progress
+    scaleX=1f-.66f*progress
+    scaleY=scaleX
+    alpha=1f-progress
+   },contentAlignment=Alignment.Center){
+   if(playing)CompactTransportWaves(Modifier.width(width+4.dp).height(54.dp))
+   Box(Modifier.width(width).height(42.dp).shadow(5.dp,capsule).clip(capsule)){
    Canvas(Modifier.fillMaxSize()){
     val w=size.width;val h=size.height
     drawRect(Brush.verticalGradient(listOf(Color(0xFFFFF0F5),Color(0xFFFFD5E3),Color(0xFFF8ABC9))))
@@ -987,6 +1026,8 @@ private object LocalCoverCache{
      }
     }
    }
+  }
+  }
   }
  }
 }
@@ -1050,7 +1091,7 @@ private object LocalCoverCache{
 }
 
 @Composable private fun SettingsPage(
- modifier:Modifier,ar:Boolean,dark:Boolean,style:Int,wave:Int,visual:Boolean,sleep:Long,playing:Boolean,
+ modifier:Modifier,miniClearance:Dp,ar:Boolean,dark:Boolean,style:Int,wave:Int,visual:Boolean,sleep:Long,playing:Boolean,
  tabOrder:List<String>,hiddenTabs:Set<String>,onTabs:(List<String>,Set<String>)->Unit,
  onDark:(Boolean)->Unit,onLanguage:(Boolean)->Unit,onStyle:(Int)->Unit,onWave:(Int)->Unit,
  onVisual:(Boolean)->Unit,scan:()->Unit,timer:()->Unit,onInfo:(String)->Unit
@@ -1115,7 +1156,7 @@ private object LocalCoverCache{
    SettingsDivider(dark)
    SettingsChoice(Icons.Default.StarRate,t("تقييم التطبيق","Rate the app"),"",dark){openMusicPlayStore(context,context.packageName)}
   }
-  Spacer(Modifier.height(3.dp))
+  Spacer(Modifier.height(3.dp+miniClearance))
  }
  if(picker=="tabs"){
   MusicSettingsDialog(t("تخصيص تبويبات المكتبة","Customize library tabs"),Icons.Default.ViewWeek,ar,dark,{picker=""}){
