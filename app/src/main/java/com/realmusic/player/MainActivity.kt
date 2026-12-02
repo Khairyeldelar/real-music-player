@@ -13,6 +13,15 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -365,7 +374,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   scan,
   {g,type->group=g;groupType=type;page="group"})
 
- "songs","favorites","search","queue","most_played","recently_added","group"->Column(modifier){if(page=="search")OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text(tr("ابحث عن أغنية أو فنان","Search songs or artists"))});Rows(when(page){"favorites"->songs.filter{it.id.toString() in fav};"search"->songs.filter{it.title.contains(query,true)||it.artist.contains(query,true)};"queue"->queue;"most_played"->mostPlayed;"recently_added"->recentlyAdded;"group"->if(groupType=="lists")lists[group].orEmpty().mapNotNull{songIndex[it]}else songs.filter{when(groupType){"album"->it.album==group;"artist"->it.artist==group;else->it.folder==group}};else->songs})}
+ "songs","favorites","search","queue","most_played","recently_added","group"->Column(modifier){if(page=="search")BrandedSearchField(query,{query=it},arabic,dark);Rows(when(page){"favorites"->songs.filter{it.id.toString() in fav};"search"->songs.filter{it.title.contains(query,true)||it.artist.contains(query,true)};"queue"->queue;"most_played"->mostPlayed;"recently_added"->recentlyAdded;"group"->if(groupType=="lists")lists[group].orEmpty().mapNotNull{songIndex[it]}else songs.filter{when(groupType){"album"->it.album==group;"artist"->it.artist==group;else->it.folder==group}};else->songs})}
  "lists"->Box(Modifier.padding(pad).fillMaxSize()){
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start=16.dp,end=16.dp,top=12.dp,bottom=85.dp),verticalArrangement=Arrangement.spacedBy(13.dp)){
    SmartPlaylistCard(tr("قائمة التشغيل الحالية","Current queue"),tr("الأغاني الجاهزة للتشغيل","Tracks in your current queue"),queue.size,Icons.Default.QueueMusic,0,dark,arabic){page="queue"}
@@ -577,6 +586,60 @@ private fun applySongRingtone(context:android.content.Context,song:Song,ar:Boole
   android.media.RingtoneManager.setActualDefaultRingtoneUri(context,android.media.RingtoneManager.TYPE_RINGTONE,uri)
  }.isSuccess
  android.widget.Toast.makeText(context,if(success){if(ar)"تم ضبط نغمة الرنين"else "Ringtone set"}else{if(ar)"تعذر ضبط نغمة الرنين"else "Unable to set ringtone"},android.widget.Toast.LENGTH_SHORT).show()
+}
+
+// Approved search design 2: the same two-tone flowing S seam as the
+// compact music transport, with a native editable input and clear control.
+@Composable private fun BrandedSearchField(value:String,onValueChange:(String)->Unit,ar:Boolean,dark:Boolean){
+ val shape=RoundedCornerShape(29.dp)
+ val focus=remember{FocusRequester()}
+ val keyboard=LocalSoftwareKeyboardController.current
+ val ink=if(dark)Color(0xFFF8F4F0)else Color(0xFF26353C)
+ val placeholder=if(ar)"ابحث عن أغنية أو فنان"else "Search songs or artists"
+ Box(Modifier.fillMaxWidth().padding(top=6.dp,bottom=10.dp).height(53.dp)
+  .shadow(4.dp,shape).clip(shape).border(1.35.dp,Color.White.copy(alpha=.9f),shape)){
+  Canvas(Modifier.fillMaxSize()){
+   val w=size.width;val h=size.height
+   val base=if(dark)listOf(Color(0xFF285365),Color(0xFF453843))else listOf(Color(0xFFB9F0F7),Color(0xFFE6F7F5),Color(0xFFFFF4E9))
+   drawRect(Brush.horizontalGradient(if(ar)base else base.reversed()))
+   fun x(f:Float)=if(ar)w*f else w*(1f-f)
+   val rose=Path().apply{
+    moveTo(x(.88f),0f);lineTo(x(1f),0f);lineTo(x(1f),h);lineTo(x(.72f),h)
+    cubicTo(x(.80f),h*.94f,x(.79f),h*.54f,x(.83f),h*.28f)
+    cubicTo(x(.85f),h*.12f,x(.86f),h*.03f,x(.88f),0f);close()
+   }
+   drawPath(rose,Brush.verticalGradient(listOf(Color(0xFFF16B96),Color(0xFFE63D77),Color(0xFFB90E48))))
+   val seam=Path().apply{
+    moveTo(x(.88f),0f);cubicTo(x(.86f),h*.03f,x(.85f),h*.12f,x(.83f),h*.28f)
+    cubicTo(x(.79f),h*.54f,x(.80f),h*.94f,x(.72f),h)
+   }
+   drawPath(seam,Color.White.copy(alpha=.96f),style=androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+  }
+  Row(Modifier.fillMaxSize().padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
+   Box(Modifier.width(49.dp).fillMaxHeight().clip(CircleShape).clickable{
+    if(value.isBlank()){focus.requestFocus();keyboard?.show()}else keyboard?.hide()
+   },contentAlignment=Alignment.Center){
+    Icon(Icons.Default.Search,if(ar)"بحث"else "Search",tint=Color.White,modifier=Modifier.size(27.dp))
+   }
+   BasicTextField(value=value,onValueChange=onValueChange,singleLine=true,
+    modifier=Modifier.weight(1f).focusRequester(focus).padding(horizontal=4.dp),
+    textStyle=TextStyle(color=ink,fontSize=14.sp,textAlign=if(ar)TextAlign.Right else TextAlign.Left),
+    cursorBrush=SolidColor(Raspberry),keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),
+    keyboardActions=KeyboardActions(onSearch={keyboard?.hide()}),
+    decorationBox={inner->
+     Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.CenterStart){
+      if(value.isEmpty())Text(placeholder,color=ink.copy(alpha=.65f),fontSize=13.sp,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.fillMaxWidth(),textAlign=if(ar)TextAlign.Right else TextAlign.Left)
+      inner()
+     }
+    })
+   Box(Modifier.padding(horizontal=4.dp).size(32.dp).shadow(2.dp,CircleShape).clip(CircleShape)
+    .background(Brush.verticalGradient(listOf(Color(0xFFE7FCFF),Color(0xFF8AD7E8))))
+    .border(.9.dp,Color(0xFFDAFAFF),CircleShape).clickable{onValueChange("");focus.requestFocus();keyboard?.show()},
+    contentAlignment=Alignment.Center){
+    Icon(Icons.Default.Close,if(ar)"مسح البحث"else "Clear search",tint=Color(0xFF126481),modifier=Modifier.size(19.dp))
+   }
+  }
+ }
 }
 
 @Composable private fun SmartPlaylistCard(title:String,subtitle:String,count:Int,icon:androidx.compose.ui.graphics.vector.ImageVector,variant:Int,dark:Boolean,ar:Boolean,onClick:()->Unit){
