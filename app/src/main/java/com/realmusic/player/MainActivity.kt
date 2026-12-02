@@ -410,7 +410,7 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   "song"->selected?.let{song->
    val id=song.id.toString()
    val isFavorite=id in fav
-   MusicSettingsDialog(tr("خيارات الأغنية","Song options"),Icons.Default.MusicNote,arabic,dark,{dialog=""}){
+   MusicSettingsDialog(tr("خيارات الأغنية","Song options"),Icons.Default.MusicNote,arabic,dark,{dialog=""},compact=true){
     Row(Modifier.fillMaxWidth().padding(bottom=13.dp),verticalAlignment=Alignment.CenterVertically){
      SongArt(song,46.dp);Column(Modifier.weight(1f).padding(horizontal=9.dp)){
       Text(song.title,fontSize=15.sp,fontWeight=FontWeight.Bold,color=fg,maxLines=2,overflow=TextOverflow.Ellipsis)
@@ -433,12 +433,10 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
      Triple(tr("ضبط كنغمة رنين","Set as ringtone"),Icons.Default.NotificationsActive,{dialog="ringtone"}),
      Triple(tr("معلومات الأغنية","Song details"),Icons.Default.Info,{dialog="song_info"})
     )
-    options.indices.chunked(2).forEach{row->
-     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-      row.forEach{index->val option=options[index];MusicOptionCapsule(option.first,option.second,index==1&&isFavorite,Modifier.weight(1f),dark,-1,option.third)}
-     }
-     Spacer(Modifier.height(8.dp))
+    Column(Modifier.heightIn(max=310.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+     options.forEachIndexed{index,option->MusicActionRow(option.first,option.second,index==1&&isFavorite,dark,option.third)}
     }
+    Spacer(Modifier.height(9.dp))
     if(page=="group"&&groupType=="lists"&&id in lists[group].orEmpty()){
      MusicDialogButton(tr("إزالة من هذه القائمة","Remove from this playlist"),Modifier.fillMaxWidth(),false,dark){
       lists=lists+(group to lists[group].orEmpty().filterNot{it==id});saveLists();dialog=""
@@ -450,18 +448,14 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   }
   "choose_list"->selected?.let{song->
    val id=song.id.toString()
-   MusicSettingsDialog(tr("إضافة إلى قائمة تشغيل","Add to playlist"),Icons.Default.PlaylistAdd,arabic,dark,{dialog=""}){
+   MusicSettingsDialog(tr("إضافة إلى قائمة تشغيل","Add to playlist"),Icons.Default.PlaylistAdd,arabic,dark,{dialog=""},compact=true){
     Text(tr("اختر القائمة التي تريد إضافة الأغنية إليها.","Choose a playlist for this song."),fontSize=13.sp,color=fg,modifier=Modifier.padding(bottom=11.dp))
     if(lists.isEmpty())Text(tr("لا توجد قوائم مخصصة بعد.","No custom playlists yet."),fontSize=13.sp,color=fg.copy(alpha=.65f),modifier=Modifier.padding(bottom=10.dp))
     else Column(Modifier.heightIn(max=290.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-     lists.keys.toList().chunked(2).forEach{row->
-      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-       row.forEach{key->
-        MusicOptionCapsule(key,Icons.Default.PlaylistPlay,id in lists[key].orEmpty(),Modifier.weight(1f),dark,-1){
-         lists=lists+(key to (lists[key].orEmpty()+id).distinct());saveLists();dialog=""
-         android.widget.Toast.makeText(ctx,tr("تمت إضافة الأغنية إلى القائمة","Song added to playlist"),android.widget.Toast.LENGTH_SHORT).show()
-        }
-       }
+     lists.keys.forEach{key->
+      MusicActionRow(key,Icons.Default.PlaylistPlay,id in lists[key].orEmpty(),dark){
+       lists=lists+(key to (lists[key].orEmpty()+id).distinct());saveLists();dialog=""
+       android.widget.Toast.makeText(ctx,tr("تمت إضافة الأغنية إلى القائمة","Song added to playlist"),android.widget.Toast.LENGTH_SHORT).show()
       }
      }
     }
@@ -642,15 +636,12 @@ private object LocalCoverCache{
       t("من الأحدث للأقدم","Newest first"),t("من الأقدم للأحدث","Oldest first"))
      val icons=listOf(Icons.Default.SortByAlpha,Icons.Default.Person,Icons.Default.Timer,Icons.Default.Schedule,Icons.Default.ArrowDownward,Icons.Default.ArrowUpward)
      var draft by remember{mutableIntStateOf(sort.coerceIn(0,labels.lastIndex))}
-     MusicSettingsDialog(t("ترتيب المكتبة","Sort library"),Icons.Default.Sort,ar,dark,{sortOpen=false}){
+     MusicSettingsDialog(t("ترتيب المكتبة","Sort library"),Icons.Default.Sort,ar,dark,{sortOpen=false},compact=true){
       Text(t("اختر طريقة ترتيب الملفات","Choose how to sort your library"),color=ink.copy(alpha=.72f),fontSize=13.sp,modifier=Modifier.padding(bottom=11.dp))
-      labels.indices.chunked(2).forEach{row->
-       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)){
-        row.forEach{i->MusicOptionCapsule(labels[i],icons[i],draft==i,Modifier.weight(1f),dark,-1){draft=i}}
-       }
-       Spacer(Modifier.height(9.dp))
+      Column(Modifier.heightIn(max=310.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+       labels.forEachIndexed{i,label->MusicActionRow(label,icons[i],draft==i,dark){draft=i}}
       }
-      Spacer(Modifier.height(4.dp))
+      Spacer(Modifier.height(12.dp))
       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)){
        MusicDialogButton(t("إلغاء","Cancel"),Modifier.weight(1f),false,dark){sortOpen=false}
        MusicDialogButton(t("تم","Done"),Modifier.weight(1f),true,dark){onSort(draft);sortOpen=false}
@@ -1029,11 +1020,11 @@ private object LocalCoverCache{
 }
 
 // Wide ivory dialog with the signature raspberry ribbon, inspired by Mihrab.
-@Composable private fun MusicSettingsDialog(title:String,icon:androidx.compose.ui.graphics.vector.ImageVector,ar:Boolean,dark:Boolean,onDismiss:()->Unit,content:@Composable ColumnScope.()->Unit){
+@Composable private fun MusicSettingsDialog(title:String,icon:androidx.compose.ui.graphics.vector.ImageVector,ar:Boolean,dark:Boolean,onDismiss:()->Unit,compact:Boolean=false,content:@Composable ColumnScope.()->Unit){
  androidx.compose.ui.window.Dialog(onDismissRequest=onDismiss,properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
   val shape=RoundedCornerShape(23.dp)
   val body=if(dark)Color(0xFF342831)else Color(0xFFFFF4E3)
-  Column(Modifier.widthIn(max=420.dp).fillMaxWidth(.91f).shadow(9.dp,shape).clip(shape).background(body).border(1.dp,Color.White.copy(alpha=if(dark).2f else .95f),shape)){
+  Column(Modifier.widthIn(max=if(compact)340.dp else 420.dp).fillMaxWidth(if(compact).84f else .91f).shadow(9.dp,shape).clip(shape).background(body).border(1.dp,Color.White.copy(alpha=if(dark).2f else .95f),shape)){
    Box(Modifier.fillMaxWidth().height(55.dp)){
     Canvas(Modifier.fillMaxSize()){
      val w=size.width;val h=size.height
@@ -1066,6 +1057,22 @@ private object LocalCoverCache{
  val ink=if(primary||dark)Color.White else Color(0xFF07577F)
  Box(modifier.heightIn(min=46.dp).shadow(2.dp,shape).clip(shape).background(Brush.verticalGradient(colors)).border(1.dp,if(primary)Color(0xFFF597B5)else Color(0xFF2585A8),shape).clickable(onClick=onClick).padding(horizontal=5.dp,vertical=7.dp),contentAlignment=Alignment.Center){
   Text(label,color=ink,fontSize=13.sp,fontWeight=FontWeight.ExtraBold,textAlign=androidx.compose.ui.text.style.TextAlign.Center,maxLines=2)
+ }
+}
+
+// Compact vertical actions for the library and song menus. Settings retain
+// their separate two-column selection grid.
+@Composable private fun MusicActionRow(label:String,icon:androidx.compose.ui.graphics.vector.ImageVector,selected:Boolean,dark:Boolean,onClick:()->Unit){
+ val shape=RoundedCornerShape(20.dp)
+ val ink=if(selected||dark)Color.White else Color(0xFF174B65)
+ val colors=if(selected)listOf(Color(0xFFE75E8B),Color(0xFFBD1C50))else if(dark)listOf(Color(0xFF405764),Color(0xFF30434E))else listOf(Color(0xFFEAFBFF),Color(0xFFD5EEF7))
+ Row(Modifier.fillMaxWidth().heightIn(min=43.dp).shadow(if(selected)2.dp else 1.dp,shape).clip(shape)
+  .background(Brush.verticalGradient(colors)).border(1.dp,if(selected)Color(0xFFF6A3BE)else Color(0xFF99CBDC),shape)
+  .clickable(onClick=onClick).padding(horizontal=13.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+  Icon(icon,null,tint=ink,modifier=Modifier.size(19.dp))
+  Spacer(Modifier.width(9.dp))
+  Text(label,Modifier.weight(1f),fontSize=13.sp,fontWeight=FontWeight.SemiBold,color=ink,maxLines=2,overflow=TextOverflow.Ellipsis)
+  if(selected)Icon(Icons.Default.Check,null,tint=Color.White,modifier=Modifier.size(16.dp))
  }
 }
 
