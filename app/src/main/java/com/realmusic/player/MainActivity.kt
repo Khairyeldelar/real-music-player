@@ -637,10 +637,24 @@ private object LocalCoverCache{
      .clickable{sortOpen=true}.padding(9.dp),contentAlignment=Alignment.Center){
      Icon(Icons.Default.Sort,t("ترتيب","Sort"),tint=Color.White)
     }
-    DropdownMenu(expanded=sortOpen,onDismissRequest={sortOpen=false}){
-     listOf(t("الاسم","Title"),t("الفنان","Artist"),t("الأقصر مدة","Shortest"),t("الأطول مدة","Longest"),
-      t("من الأحدث للأقدم","Newest first"),t("من الأقدم للأحدث","Oldest first")).forEachIndexed{i,label->
-      DropdownMenuItem(text={Text(label)},onClick={onSort(i);sortOpen=false},trailingIcon={if(sort==i)Icon(Icons.Default.Check,null,tint=keyColor)})
+    if(sortOpen){
+     val labels=listOf(t("الاسم","Title"),t("الفنان","Artist"),t("الأقصر مدة","Shortest"),t("الأطول مدة","Longest"),
+      t("من الأحدث للأقدم","Newest first"),t("من الأقدم للأحدث","Oldest first"))
+     val icons=listOf(Icons.Default.SortByAlpha,Icons.Default.Person,Icons.Default.Timer,Icons.Default.Schedule,Icons.Default.ArrowDownward,Icons.Default.ArrowUpward)
+     var draft by remember{mutableIntStateOf(sort.coerceIn(0,labels.lastIndex))}
+     MusicSettingsDialog(t("ترتيب المكتبة","Sort library"),Icons.Default.Sort,ar,dark,{sortOpen=false}){
+      Text(t("اختر طريقة ترتيب الملفات","Choose how to sort your library"),color=ink.copy(alpha=.72f),fontSize=13.sp,modifier=Modifier.padding(bottom=11.dp))
+      labels.indices.chunked(2).forEach{row->
+       Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)){
+        row.forEach{i->MusicOptionCapsule(labels[i],icons[i],draft==i,Modifier.weight(1f),dark,-1){draft=i}}
+       }
+       Spacer(Modifier.height(9.dp))
+      }
+      Spacer(Modifier.height(4.dp))
+      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)){
+       MusicDialogButton(t("إلغاء","Cancel"),Modifier.weight(1f),false,dark){sortOpen=false}
+       MusicDialogButton(t("تم","Done"),Modifier.weight(1f),true,dark){onSort(draft);sortOpen=false}
+      }
      }
     }
    }
