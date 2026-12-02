@@ -1,5 +1,7 @@
 name: Android build
 on: [workflow_dispatch]
+permissions:
+ contents: read
 jobs:
  build:
   runs-on: ubuntu-latest
@@ -12,12 +14,48 @@ jobs:
    - uses: gradle/actions/setup-gradle@v4
      with:
       gradle-version: '8.9'
-   - run: gradle :app:assembleDebug :app:bundleRelease
+   - name: Prepare release signing
+     env:
+      KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+     shell: bash
+     run: |
+      set -euo pipefail
+      for var in KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+        if [[ -z "${!var}" ]]; then
+          echo "::error::Missing required repository signing secret: $var"
+          exit 1
+        fi
+      done
+      umask 077
+      printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/real-music-release.jks"
+      test -s "$RUNNER_TEMP/real-music-release.jks"
+   - name: Build signed release APK and AAB
+     env:
+      ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/real-music-release.jks
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+     run: gradle :app:assembleDebug :app:assembleRelease :app:bundleRelease
+   - name: Verify release signatures
+     shell: bash
+     run: |
+      set -euo pipefail
+      apksigner="$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+      "$apksigner" verify app/build/outputs/apk/release/app-release.apk
+      jarsigner -verify app/build/outputs/bundle/release/app-release.aab
    - uses: actions/upload-artifact@v4
      with:
       name: RealMusicPlayer
+      if-no-files-found: error
       path: |
        app/build/outputs/apk/debug/*.apk
-       app/build/outputs/bundle/release/*.aab
+       app/build/outputs/apk/release/app-release.apk
+       app/build/outputs/bundle/release/app-release.aab
        app/build/outputs/mapping/release/mapping.txt
        app/build/outputs/native-debug-symbols/release/*.zip
+   - name: Remove temporary signing key
+     if: always()
+     run: rm -f "$RUNNER_TEMP/real-music-release.jks"
