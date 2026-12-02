@@ -410,6 +410,32 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
  }
  }){pad->
  val modifier=Modifier.padding(pad).fillMaxSize().padding(16.dp)
+ @Composable fun SongMenu(song:Song,expanded:Boolean,dismiss:()->Unit){
+  val id=song.id.toString()
+  val isFavorite=id in fav
+  fun followUp(target:String){selected=song;dismiss();dialog=target}
+  AnchoredMusicMenu(expanded,dark,dismiss){
+   ContextMusicRow(tr("مشاركة الأغنية","Share song"),Icons.Default.Share,dark){dismiss();shareLocalSong(ctx,song,arabic)}
+   ContextMusicRow(if(isFavorite)tr("إزالة من المفضلة","Remove favorite")else tr("إضافة للمفضلة","Add to favorites"),if(isFavorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,dark){favorite(song);dismiss()}
+   ContextMusicRow(tr("إضافة إلى قائمة","Add to playlist"),Icons.Default.PlaylistAdd,dark){followUp("choose_list")}
+   ContextMusicRow(tr("تشغيل التالي","Play next"),Icons.Default.QueueMusic,dark){
+    val p=player
+    if(p!=null){
+     if(p.mediaItemCount==0){p.pause();p.addMediaItem(song.item());p.prepare()}
+     else p.addMediaItem((p.currentMediaItemIndex+1).coerceIn(0,p.mediaItemCount),song.item())
+     android.widget.Toast.makeText(ctx,tr("تمت الإضافة للتشغيل التالي","Added to play next"),android.widget.Toast.LENGTH_SHORT).show()
+    }
+    dismiss()
+   }
+   ContextMusicRow(tr("ضبط كنغمة رنين","Set as ringtone"),Icons.Default.NotificationsActive,dark){followUp("ringtone")}
+   ContextMusicRow(tr("معلومات الأغنية","Song details"),Icons.Default.Info,dark){followUp("song_info")}
+   if(page=="group"&&groupType=="lists"&&id in lists[group].orEmpty()){
+    ContextMusicRow(tr("إزالة من هذه القائمة","Remove from this playlist"),Icons.Default.DeleteOutline,dark){
+     lists=lists+(group to lists[group].orEmpty().filterNot{it==id});saveLists();dismiss()
+    }
+   }
+  }
+ }
  @Composable fun Rows(tracks:List<Song>){
  if(tracks.isEmpty()){
   Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
@@ -417,14 +443,14 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
   }
   return
  }
- LazyColumn(Modifier.fillMaxSize()){items(tracks){s->Row(Modifier.fillMaxWidth().clickable{play(s,tracks)}.padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){SongArt(s,48.dp);Column(Modifier.weight(1f).padding(horizontal=12.dp)){Text(s.title,maxLines=1,fontWeight=FontWeight.SemiBold);Text(s.artist+" • "+time(s.duration),fontSize=12.sp,color=fg.copy(alpha=.65f))};TextButton(onClick={favorite(s)}){Text(if(s.id.toString() in fav)"♥" else "♡")};TextButton(onClick={selected=s;dialog="song"}){Text("⋮")}};HorizontalDivider(color=fg.copy(alpha=.08f))}}}
+ LazyColumn(Modifier.fillMaxSize()){items(tracks){s->Row(Modifier.fillMaxWidth().clickable{play(s,tracks)}.padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically){SongArt(s,48.dp);Column(Modifier.weight(1f).padding(horizontal=12.dp)){Text(s.title,maxLines=1,fontWeight=FontWeight.SemiBold);Text(s.artist+" • "+time(s.duration),fontSize=12.sp,color=fg.copy(alpha=.65f))};TextButton(onClick={favorite(s)}){Text(if(s.id.toString() in fav)"♥" else "♡")};SongOverflow(dark,arabic){expanded,dismiss->SongMenu(s,expanded,dismiss)}};HorizontalDivider(color=fg.copy(alpha=.08f))}}}
  // No separate cream strip behind the dock: continue the active page color.
  Box(Modifier.fillMaxSize().background(if(page=="player"&&style==0)if(dark)Color(0xFF193549)else Color(0xFF79C8DF)else bg)){
  when(if(page=="player")"home"else page){
  "home"->RaspberryHome(songs,current,playing,arabic,dark,Modifier.padding(pad).background(bg),visibleTabs,libraryTab,fav,librarySort,
   {libraryTab=it},{librarySort=it;prefs.edit().putInt("library_sort",it).apply()},
   {s,tracks->if(current?.id==s.id) page="player" else {play(s,tracks);page="home"}},
-  {selected=it;dialog="song"},{page="search"},
+  {song,expanded,dismiss->SongMenu(song,expanded,dismiss)},{page="search"},
   scan,
   {g,type->group=g;groupType=type;page="group"})
 
@@ -524,45 +550,6 @@ private fun time(ms:Long)="%d:%02d".format(ms.coerceAtLeast(0)/60000,ms.coerceAt
       }else android.widget.Toast.makeText(ctx,tr("اختر اسمًا جديدًا للقائمة","Choose a new playlist name"),android.widget.Toast.LENGTH_SHORT).show()
      }
     }
-   }
-  }
-  "song"->selected?.let{song->
-   val id=song.id.toString()
-   val isFavorite=id in fav
-   MusicSettingsDialog(tr("خيارات الأغنية","Song options"),Icons.Default.MusicNote,arabic,dark,{dialog=""},compact=true){
-    Row(Modifier.fillMaxWidth().padding(bottom=13.dp),verticalAlignment=Alignment.CenterVertically){
-     SongArt(song,46.dp);Column(Modifier.weight(1f).padding(horizontal=9.dp)){
-      Text(song.title,fontSize=15.sp,fontWeight=FontWeight.Bold,color=fg,maxLines=2,overflow=TextOverflow.Ellipsis)
-      Text(song.artist,fontSize=12.sp,color=fg.copy(alpha=.66f),maxLines=1,overflow=TextOverflow.Ellipsis)
-     }
-    }
-    val options=listOf(
-     Triple(tr("مشاركة الأغنية","Share song"),Icons.Default.Share,{shareLocalSong(ctx,song,arabic);dialog=""}),
-     Triple(if(isFavorite)tr("إزالة من المفضلة","Remove favorite")else tr("إضافة للمفضلة","Add to favorites"),if(isFavorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,{favorite(song);dialog=""}),
-     Triple(tr("إضافة إلى قائمة","Add to playlist"),Icons.Default.PlaylistAdd,{dialog="choose_list"}),
-     Triple(tr("تشغيل التالي","Play next"),Icons.Default.QueueMusic,{
-      val p=player
-      if(p!=null){
-       if(p.mediaItemCount==0){p.pause();p.addMediaItem(song.item());p.prepare()}
-       else p.addMediaItem((p.currentMediaItemIndex+1).coerceIn(0,p.mediaItemCount),song.item())
-       android.widget.Toast.makeText(ctx,tr("تمت الإضافة للتشغيل التالي","Added to play next"),android.widget.Toast.LENGTH_SHORT).show()
-      }
-      dialog=""
-     }),
-     Triple(tr("ضبط كنغمة رنين","Set as ringtone"),Icons.Default.NotificationsActive,{dialog="ringtone"}),
-     Triple(tr("معلومات الأغنية","Song details"),Icons.Default.Info,{dialog="song_info"})
-    )
-    Column(Modifier.heightIn(max=310.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
-     options.forEachIndexed{index,option->MusicActionRow(option.first,option.second,index==1&&isFavorite,dark,option.third)}
-    }
-    Spacer(Modifier.height(9.dp))
-    if(page=="group"&&groupType=="lists"&&id in lists[group].orEmpty()){
-     MusicDialogButton(tr("إزالة من هذه القائمة","Remove from this playlist"),Modifier.fillMaxWidth(),false,dark){
-      lists=lists+(group to lists[group].orEmpty().filterNot{it==id});saveLists();dialog=""
-     }
-     Spacer(Modifier.height(7.dp))
-    }
-    MusicDialogButton(tr("إغلاق","Close"),Modifier.fillMaxWidth(),false,dark){dialog=""}
    }
   }
   "choose_list"->selected?.let{song->
@@ -771,10 +758,80 @@ private object LocalCoverCache{
  Box(modifier.clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Color(0xFF83D4F5),Raspberry))),contentAlignment=Alignment.Center){if(art!=null)Image(art!!.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)else Icon(Icons.Default.MusicNote,null,tint=Color.White,modifier=Modifier.size(iconSize))}
 }
 
+// Concept 6: lightweight context menu, attached to its actual trigger.
+// The position provider flips the menu upward when there is insufficient room below.
+@Composable private fun SongOverflow(dark:Boolean,ar:Boolean,menu:@Composable (Boolean,()->Unit)->Unit){
+ var expanded by remember{mutableStateOf(false)}
+ Box{
+  IconButton(onClick={expanded=true},modifier=Modifier.size(42.dp)){
+   Icon(Icons.Default.MoreVert,if(ar)"خيارات الأغنية" else "Song options",tint=if(dark)Color(0xFFFFF4F7)else Color(0xFF211B20))
+  }
+  if(expanded)menu(true,{expanded=false})
+ }
+}
+
+@Composable private fun AnchoredMusicMenu(expanded:Boolean,dark:Boolean,onDismiss:()->Unit,content:@Composable ColumnScope.()->Unit){
+ if(!expanded)return
+ val density=LocalDensity.current
+ val inset=with(density){8.dp.roundToPx()}
+ val pointerInset=with(density){19.dp.roundToPx()}
+ var above by remember{mutableStateOf(false)}
+ var pointerX by remember{mutableIntStateOf(pointerInset)}
+ val positioner=remember(inset,pointerInset){
+  object:androidx.compose.ui.window.PopupPositionProvider{
+   override fun calculatePosition(anchorBounds:IntRect,windowSize:IntSize,layoutDirection:LayoutDirection,popupContentSize:IntSize):IntOffset{
+    val center=(anchorBounds.left+anchorBounds.right)/2
+    val width=popupContentSize.width
+    val preferred=if(layoutDirection==LayoutDirection.Rtl)center-pointerInset else center-width+pointerInset
+    val x=preferred.coerceIn(inset,(windowSize.width-width-inset).coerceAtLeast(inset))
+    val fitsBelow=anchorBounds.bottom+popupContentSize.height+inset<=windowSize.height
+    above=!fitsBelow&&(anchorBounds.top>=popupContentSize.height+inset||anchorBounds.top>windowSize.height-anchorBounds.bottom)
+    val y=(if(above)anchorBounds.top-popupContentSize.height else anchorBounds.bottom)
+     .coerceIn(inset,(windowSize.height-popupContentSize.height-inset).coerceAtLeast(inset))
+    pointerX=(center-x).coerceIn(pointerInset,(width-pointerInset).coerceAtLeast(pointerInset))
+    return IntOffset(x,y)
+   }
+  }
+ }
+ val surface=if(dark)Color(0xFF382C34)else Color(0xFFFFF8EB)
+ val accent=if(dark)Color(0xFFFF82AA)else Raspberry
+ androidx.compose.ui.window.Popup(popupPositionProvider=positioner,onDismissRequest=onDismiss,
+  properties=androidx.compose.ui.window.PopupProperties(focusable=true)){
+  Column(Modifier.width(196.dp)){
+   if(!above)Canvas(Modifier.fillMaxWidth().height(8.dp)){
+    val x=pointerX.toFloat()
+    drawPath(Path().apply{moveTo(x,0f);lineTo(x-6.dp.toPx(),size.height);lineTo(x+6.dp.toPx(),size.height);close()},accent)
+   }
+   val shape=RoundedCornerShape(12.dp)
+   Column(Modifier.fillMaxWidth().shadow(3.dp,shape).clip(shape).background(surface)
+    .border(.7.dp,if(dark)Color(0xFF66515D)else Color(0xFFE6D7C2),shape)){
+    Box(Modifier.fillMaxWidth().height(3.dp).background(accent))
+    Column(Modifier.fillMaxWidth().heightIn(max=320.dp).verticalScroll(rememberScrollState()).padding(vertical=2.dp),content=content)
+   }
+   if(above)Canvas(Modifier.fillMaxWidth().height(8.dp)){
+    val x=pointerX.toFloat()
+    drawPath(Path().apply{moveTo(x,size.height);lineTo(x-6.dp.toPx(),0f);lineTo(x+6.dp.toPx(),0f);close()},surface)
+   }
+  }
+ }
+}
+
+@Composable private fun ContextMusicRow(label:String,icon:androidx.compose.ui.graphics.vector.ImageVector,dark:Boolean,selected:Boolean=false,onClick:()->Unit){
+ val ink=if(dark)Color(0xFFFFF4ED)else Color(0xFF173A4B)
+ val iconColor=if(dark)Color(0xFF7DDBEE)else Color(0xFF087C9E)
+ Row(Modifier.fillMaxWidth().heightIn(min=44.dp).background(if(selected)if(dark)Color(0xFF63404E)else Color(0xFFFBE0E9)else Color.Transparent)
+  .clickable(onClick=onClick).padding(horizontal=11.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically){
+  Icon(icon,null,tint=iconColor,modifier=Modifier.size(19.dp))
+  Spacer(Modifier.width(9.dp))
+  Text(label,Modifier.weight(1f),fontSize=13.sp,color=ink,fontWeight=FontWeight.SemiBold,maxLines=2,overflow=TextOverflow.Ellipsis)
+  if(selected)Icon(Icons.Default.Check,null,tint=if(dark)Color(0xFFFF9CBD)else Raspberry,modifier=Modifier.size(16.dp))
+ }
+}
+
 @Composable private fun RaspberryHome(
  songs:List<Song>,current:Song?,playing:Boolean,ar:Boolean,dark:Boolean,modifier:Modifier,
  visibleTabs:List<String>,tab:String,favorites:Set<String>,sort:Int,onTab:(String)->Unit,onSort:(Int)->Unit,
- play:(Song,List<Song>)->Unit,menu:(Song)->Unit,search:()->Unit,
+ play:(Song,List<Song>)->Unit,menu:@Composable (Song,Boolean,()->Unit)->Unit,search:()->Unit,
  scan:()->Unit,openGroup:(String,String)->Unit
 ){
  fun t(a:String,b:String)=if(ar)a else b
@@ -808,17 +865,8 @@ private object LocalCoverCache{
      val labels=listOf(t("الاسم","Title"),t("الفنان","Artist"),t("الأقصر مدة","Shortest"),t("الأطول مدة","Longest"),
       t("من الأحدث للأقدم","Newest first"),t("من الأقدم للأحدث","Oldest first"))
      val icons=listOf(Icons.Default.SortByAlpha,Icons.Default.Person,Icons.Default.Timer,Icons.Default.Schedule,Icons.Default.ArrowDownward,Icons.Default.ArrowUpward)
-     var draft by remember{mutableIntStateOf(sort.coerceIn(0,labels.lastIndex))}
-     MusicSettingsDialog(t("ترتيب المكتبة","Sort library"),Icons.Default.Sort,ar,dark,{sortOpen=false},compact=true){
-      Text(t("اختر طريقة ترتيب الملفات","Choose how to sort your library"),color=ink.copy(alpha=.72f),fontSize=13.sp,modifier=Modifier.padding(bottom=11.dp))
-      Column(Modifier.heightIn(max=310.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
-       labels.forEachIndexed{i,label->MusicActionRow(label,icons[i],draft==i,dark){draft=i}}
-      }
-      Spacer(Modifier.height(12.dp))
-      Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(9.dp)){
-       MusicDialogButton(t("إلغاء","Cancel"),Modifier.weight(1f),false,dark){sortOpen=false}
-       MusicDialogButton(t("تم","Done"),Modifier.weight(1f),true,dark){onSort(draft);sortOpen=false}
-      }
+     AnchoredMusicMenu(sortOpen,dark,{sortOpen=false}){
+      labels.forEachIndexed{i,label->ContextMusicRow(label,icons[i],dark,selected=sort==i){onSort(i);sortOpen=false}}
      }
     }
    }
@@ -870,7 +918,7 @@ private object LocalCoverCache{
        Box(Modifier.size(42.dp).clickable{play(s,tracks)},contentAlignment=Alignment.Center){
         Icon(Icons.Default.GraphicEq,t("يتم التشغيل","Playing"),tint=keyColor,modifier=Modifier.size(23.dp))
        }
-      }else IconButton(onClick={menu(s)},modifier=Modifier.size(42.dp)){Icon(Icons.Default.MoreVert,t("خيارات الأغنية","Song options"),tint=ink)}
+      }else SongOverflow(dark,ar){expanded,dismiss->menu(s,expanded,dismiss)}
      }
      if(!active)HorizontalDivider(Modifier.padding(horizontal=9.dp),color=ink.copy(alpha=.055f))
     }
